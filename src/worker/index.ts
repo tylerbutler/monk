@@ -5,7 +5,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
-      if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+      const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+      if (url.protocol !== "https:" && !local) {
         return Response.json({ error: "HTTPS is required for private match sessions." }, { status: 426 });
       }
       const socketRoute = /^\/api\/matches\/([A-Z2-9]{8})\/socket\/websocket$/.exec(url.pathname);
@@ -25,6 +26,13 @@ export default {
         }
       }
       try {
+        const route = /^\/api\/matches\/([A-Z2-9]{8})\/join$/.exec(url.pathname);
+        const limiter = request.method !== "POST" ? null : url.pathname === "/api/matches" ? env.CREATE_LIMIT : route ? env.JOIN_LIMIT : null;
+        // Cloudflare sets the client IP. Local development has no limit, so that test runs can create many rooms.
+        const ip = request.headers.get("cf-connecting-ip");
+        if (limiter && ip && !local && !(await limiter.limit({ key: ip })).success) {
+          return Response.json({ error: "Too many requests from this network. Wait a minute and try again." }, { status: 429 });
+        }
         if (url.pathname === "/api/matches" && request.method === "POST") {
           // Read the body once: a request body can be used only once, and a collision retries the create.
           const body = await request.text();
@@ -36,7 +44,6 @@ export default {
           }
           return Response.json({ error: "Cannot allocate a private match. Try again." }, { status: 503 });
         }
-        const route = /^\/api\/matches\/([A-Z2-9]{8})\/join$/.exec(url.pathname);
         if (socketRoute || route && request.method === "POST") {
           return await env.MATCHES.get(env.MATCHES.idFromName((socketRoute ?? route)![1])).fetch(request);
         }

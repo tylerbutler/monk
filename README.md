@@ -401,7 +401,9 @@ Private tokens stay in `sessionStorage` and authenticate the first WebSocket
 frame, not the URL. Invite links contain only the room code. Do not share tokens.
 The app page sends a strict `Content-Security-Policy`: scripts, styles, images,
 fonts and connections must come from the same origin, and other sites cannot
-frame the app.
+frame the app. Each client IP address can create at most 10 rooms and send at
+most 30 joins per minute (the `ratelimits` bindings in `wrangler.jsonc`). Local
+development has no limit.
 **Leave room** stops the phone's sensors immediately. If the connection is
 down, keep the tab or reopen it in the same session. The app retries the
 departure before it resumes any play. Once the room expires, the phone

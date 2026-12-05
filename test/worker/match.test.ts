@@ -13,6 +13,20 @@ afterEach(async () => {
   await reset();
 });
 
+it("limits room creation and joins from one client address", async () => {
+  const from = (ip: string) => ({ method: "POST", body: "{}", headers: { "cf-connecting-ip": ip } });
+  const create = (ip: string) => SELF.fetch("https://monk.test/api/matches", from(ip));
+  for (let i = 0; i < 10; i++) expect((await create("203.0.113.7")).status).toBe(201);
+  const limited = await create("203.0.113.7");
+  expect(limited.status).toBe(429);
+  expect(await limited.json()).toEqual({ error: "Too many requests from this network. Wait a minute and try again." });
+  const { matchCode } = await createMatch();
+  const join = (ip: string) => SELF.fetch(`https://monk.test/api/matches/${matchCode}/join`, from(ip));
+  for (let i = 0; i < 30; i++) expect((await join("203.0.113.8")).status).toBe(201);
+  expect((await join("203.0.113.8")).status).toBe(429);
+  expect((await join("203.0.113.9")).status).toBe(201);
+});
+
 it("tries new room codes after a collision and reports when none is free", async () => {
   const random = crypto.getRandomValues.bind(crypto);
   vi.spyOn(crypto, "getRandomValues").mockImplementation(array => {
