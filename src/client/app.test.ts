@@ -1883,6 +1883,23 @@ it.each([[.001, 1], [1.001, 1001], [15, 15000], [45.5, 45500], [86400, 86400000]
   } finally { app.cleanup(); }
 });
 
+it.each([["roundDurationMs", "4.1", 246000], ["graceMs", "1500.5", 1501]] as const)(
+  "rounds %s from %s to whole milliseconds", (field, input, milliseconds) => {
+  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true };
+  const app = browserApp(snapshot);
+  try {
+    const form = app.root.querySelector<HTMLFormElement>(".configuration");
+    const setting = app.root.querySelector<HTMLInputElement>(`#${field}`);
+    if (!form || !setting) throw new Error("Round setting is missing");
+    setting.value = input;
+    expect(form.reportValidity()).toBe(true);
+    form.requestSubmit();
+    const configured = app.frames.map(frame => JSON.parse(frame)).find(frame =>
+      frame.type === "host_command" && frame.command.type === "configure");
+    expect(configured?.command.parameters[field]).toBe(milliseconds);
+  } finally { app.cleanup(); }
+});
+
 it("needs no visible inputs while advanced controls and measurements are collapsed", () => {
   const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true };
   const app = browserApp(snapshot);

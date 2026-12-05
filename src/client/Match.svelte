@@ -60,7 +60,7 @@
       type: "configure", mode: "test", approved: false, deviceLimitations: "",
       parameters: { ...Object.fromEntries(fields.map(([name, , unit]) => {
         const value = Number(values.get(name)) * unit;
-        return [name, name === "dwellMs" ? Math.round(value) : value];
+        return [name, name.endsWith("Ms") ? Math.round(value) : value];
       })), freshnessMs: locationInactivityMs },
     });
     if (!parsed.success) {
