@@ -13,6 +13,19 @@ afterEach(async () => {
   await reset();
 });
 
+it("tries new room codes after a collision and reports when none is free", async () => {
+  const random = crypto.getRandomValues.bind(crypto);
+  vi.spyOn(crypto, "getRandomValues").mockImplementation(array => {
+    random(array);
+    if (array instanceof Uint8Array && array.length === 8) array.fill(0);
+    return array;
+  });
+  expect((await SELF.fetch("https://monk.test/api/matches", { method: "POST", body: "{}" })).status).toBe(201);
+  const collided = await SELF.fetch("https://monk.test/api/matches", { method: "POST", body: "{}" });
+  expect(collided.status).toBe(503);
+  expect(await collided.json()).toEqual({ error: "Cannot allocate a private match. Try again." });
+});
+
 it("creates a room with the host already playing and automatic game defaults", async () => {
   const credentials = await createMatch();
   expect(credentials.playerToken).not.toBeNull();

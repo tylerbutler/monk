@@ -26,10 +26,12 @@ export default {
       }
       try {
         if (url.pathname === "/api/matches" && request.method === "POST") {
+          // Read the body once: a request body can be used only once, and a collision retries the create.
+          const body = await request.text();
           for (let attempt = 0; attempt < 5; attempt++) {
             const code = issueCode();
             const response = await env.MATCHES.get(env.MATCHES.idFromName(code)).fetch(
-              new Request(new URL(`/api/matches/${code}/create`, url), request));
+              new Request(new URL(`/api/matches/${code}/create`, url), { method: "POST", headers: request.headers, body }));
             if (response.status !== 409) return response;
           }
           return Response.json({ error: "Cannot allocate a private match. Try again." }, { status: 503 });
