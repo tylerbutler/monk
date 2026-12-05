@@ -193,7 +193,7 @@ it("expires both influence roles at thirty seconds and keeps last-known points a
 });
 
 it("retains disconnected points, removes leaving players and clears positions at end", async () => {
-  const { host, other, ids } = await runningMatch();
+  const { host, other, otherCredentials, ids } = await runningMatch();
   await new Promise<void>(resolve => { other.socket.addEventListener("close", () => resolve(), { once: true }); other.socket.close(); });
   host.send({ version: 1, type: "snapshot_request" });
   expect((await host.next("snapshot")).snapshot.radar?.players[0]).toMatchObject({
@@ -201,11 +201,36 @@ it("retains disconnected points, removes leaving players and clears positions at
   });
   host.send({ version: 1, type: "leave" });
   host.send({ version: 1, type: "snapshot_request" });
-  const left = (await host.next("snapshot")).snapshot;
+  expect((await host.next("snapshot")).snapshot).toMatchObject({ canHost: false, radar: null });
+  // With nobody else connected, the host role goes to the earliest remaining player.
+  const successor = await connect(otherCredentials);
+  successor.send({ version: 1, type: "snapshot_request" });
+  const left = (await successor.next("snapshot")).snapshot;
+  expect(left.canHost).toBe(true);
   expect(left.roster.some(p => p.id === ids[0])).toBe(false);
   expect(left.radar?.reference?.playerId).toBe(ids[1]);
   expect(JSON.stringify(left.radar)).not.toContain(ids[0]);
-  expect((await hostCommand(host, { type: "end" })).snapshot.radar).toBeNull();
+  expect((await hostCommand(successor, { type: "end" })).snapshot.radar).toBeNull();
+});
+
+it("passes the host role to the earliest connected player when the host leaves", async () => {
+  const credentials = await createMatch();
+  const host = await connect(credentials);
+  await joinMatch(credentials.matchCode);
+  const laterCredentials = await joinMatch(credentials.matchCode);
+  const later = await connect(laterCredentials);
+  host.send({ version: 1, type: "leave" });
+  let update = await later.next("update");
+  while (update.snapshot.roster.length !== 2) update = await later.next("update");
+  expect(update.snapshot.canHost).toBe(true);
+  await expect(connect(credentials)).rejects.toThrow("unauthorized");
+  await expect(joinMatch(credentials.matchCode, credentials.hostToken)).rejects.toThrow();
+  await new Promise<void>(resolve => { later.socket.addEventListener("close", () => resolve(), { once: true }); later.socket.close(); });
+  const reconnected = await connect(laterCredentials);
+  const configured = await hostCommand(reconnected, { type: "configure", mode: "test",
+    parameters: { ...parameters, freshnessMs: 30000 }, approved: false, deviceLimitations: "Synthetic worker tests" });
+  expect(configured.outcome?.accepted).toBe(true);
+  expect(configured.snapshot.canHost).toBe(true);
 });
 
 it("continues a valid encounter while a third player has no location", async () => {

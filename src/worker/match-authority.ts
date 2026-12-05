@@ -128,7 +128,8 @@ export class MatchAuthority extends DurableObject<Env> {
     return connection;
   }
   private validActor(actor: VerifiedActor): boolean {
-    return !!this.record && (actor.host ? this.record.sessions.some(s => s.host && s.id === actor.id) :
+    return !!this.record && (actor.host ? this.record.sessions.some(s => s.host && s.id === actor.id &&
+      (s.playerId === null || s.playerId === actor.playerId)) :
       this.record.sessions.some(s => !s.host && s.id === actor.id)) &&
       (actor.playerId === null || this.record.checkpoint.players.some(p => p.id === actor.playerId) &&
         this.record.sessions.some(s => s.playerId === actor.playerId));
@@ -179,8 +180,10 @@ export class MatchAuthority extends DurableObject<Env> {
       if (!this.connections.has(socket)) break;
       if (action instanceof channels.Authorize) {
         const input = channelJoinSchema.safeParse(action.payload);
-        const host = input.success && input.data.hostToken ? await this.verify(input.data.hostToken, true) : null;
         const player = input.success && input.data.playerToken ? await this.verify(input.data.playerToken, false) : null;
+        // After a host leaves, the host session names its successor's player: that player credential gains host rights.
+        const host = input.success && input.data.hostToken ? await this.verify(input.data.hostToken, true) :
+          player && this.record!.sessions.find(s => s.host && s.playerId === player.playerId) || null;
         if (this.closeIfAuthTimedOut(socket)) return;
         const connection = this.attachment(socket);
         if (!input.success || action.topic !== `match:${this.record!.matchCode}` ||
@@ -638,8 +641,29 @@ export class MatchAuthority extends DurableObject<Env> {
           nowMs: Date.now(), actor, observations: [],
           commands: message.type === "leave" ? [{ type: "leave", playerId: actor.playerId }] : [],
         });
-        const sessions = message.type === "leave" ? this.record.sessions.filter(s => s.playerId !== actor.playerId) : this.record.sessions;
+        let sessions = message.type === "leave" ? this.record.sessions.filter(s => s.playerId !== actor.playerId) : this.record.sessions;
+        let successor: string | null = null;
+        if (message.type === "leave" && actor.host) {
+          // The host role goes to the earliest-joined remaining player, preferring one who is connected.
+          const remaining = this.record.checkpoint.players.filter(p => p.id !== actor.playerId);
+          const online = new Set([...this.connections].flatMap(([s, c]) => this.joined(s) && c.actor?.playerId ? [c.actor.playerId] : []));
+          successor = (remaining.find(p => online.has(p.id)) ?? remaining[0])?.id ?? null;
+          // A new verifier with a discarded token: the old host token stops working.
+          if (successor) {
+            const { verifier } = await issueToken();
+            sessions = sessions.map(s => s.host ? { ...s, playerId: successor, verifier } : s);
+          }
+        }
         try { await this.accept(next, null, sessions, message.type === "suspend" ? [actor.playerId] : []); } catch { await error("storage_failed", "Suspension was not saved. Stop local location collection."); return; }
+        if (successor) {
+          for (const [s, c] of this.connections) {
+            if (!c.actor) continue;
+            if (c.actor.playerId === successor) c.actor = { id: this.record.checkpoint.hostId, host: true, playerId: successor };
+            else if (c.actor.host) c.actor = { ...c.actor, host: false };
+            else continue;
+            this.checkpointConnection(s);
+          }
+        }
         if (message.type === "leave") {
           this.lastKnownPositions.delete(actor.playerId); this.reports.delete(actor.playerId); this.captureTimings.delete(actor.playerId);
         }

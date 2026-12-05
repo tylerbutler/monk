@@ -45,7 +45,8 @@ export async function hostCommand(client: Awaited<ReturnType<typeof connect>>, c
 export async function runningMatch(roundDurationMs = 600000, overrides: Partial<RuleParameters> = {}) {
   const credentials = await createMatch();
   const host = await connect(credentials);
-  const other = await connect(await joinMatch(credentials.matchCode));
+  const otherCredentials = await joinMatch(credentials.matchCode);
+  const other = await connect(otherCredentials);
   await hostCommand(host, { type: "configure", mode: "test", parameters: { ...parameters, ...overrides, freshnessMs: 30000, roundDurationMs },
     approved: false, deviceLimitations: "Synthetic worker tests" });
   host.send({ version: 1, type: "snapshot_request" });
@@ -58,5 +59,5 @@ export async function runningMatch(roundDurationMs = 600000, overrides: Partial<
   host.send({ version: 1, type: "position", report: { reportedAgeMs: 0, seq: 1, capturedAtMs, latitude: 0, longitude: 0, accuracyM: 1 } });
   other.send({ version: 1, type: "position", report: { reportedAgeMs: 0, seq: 1, capturedAtMs, latitude: 0, longitude: 100 / 6371000 * 180 / Math.PI, accuracyM: 1 } });
   for (;;) { if ((await host.next("update")).snapshot.roster.every(p => p.active)) break; }
-  return { credentials, host, other, ids };
+  return { credentials, otherCredentials, host, other, ids };
 }

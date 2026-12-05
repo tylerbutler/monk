@@ -404,6 +404,11 @@ down, keep the tab or reopen it in the same session. The app retries the
 departure before it resumes any play. Once the room expires, the phone
 discards its saved session instead of trying to reconnect.
 
+When the host leaves, the host role goes to the earliest-joined remaining
+player who is connected, or to the earliest-joined remaining player if nobody
+is connected. That player's own session gets the host controls, also after a
+reconnect. The old host token stops working.
+
 ## Award data collection
 
 The server collects round summaries for the
