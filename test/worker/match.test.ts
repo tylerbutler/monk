@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
-import { SELF, evictDurableObject, reset, runInDurableObject } from "cloudflare:test";
+import { SELF, evictDurableObject, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { commitRecord, loadRecord } from "../../src/worker/storage";
 import { closeSockets, connect, createMatch, hostCommand, joinMatch, probe, runningMatch } from "./helpers";
 import { receivePush } from "./phoenix-transport";
@@ -502,6 +502,18 @@ it("closed rosters reject new joins and corrupt records are not treated as new m
     await expect(loadRecord(state.storage)).rejects.toThrow("Stored match record is invalid");
     await state.storage.put("record", manifest);
   });
+});
+it("deletes a stored record that cannot load, so retention still holds", async () => {
+  const credentials = await createMatch();
+  const stub = env.MATCHES.get(env.MATCHES.idFromName(credentials.matchCode));
+  await runInDurableObject(stub, (_, state) => state.storage.put("record", { broken: true }));
+  await evictDurableObject(stub);
+  await runDurableObjectAlarm(stub);
+  expect(await runInDurableObject(stub, async (_, state) => ({
+    keys: [...(await state.storage.list()).keys()], alarm: await state.storage.getAlarm(),
+  }))).toEqual({ keys: [], alarm: null });
+  const join = await SELF.fetch(`https://monk.test/api/matches/${credentials.matchCode}/join`, { method: "POST", body: "{}" });
+  expect(join.status).toBe(404);
 });
 it("rejects cross-origin sockets and credentials in URLs", async () => {
   const host = await createMatch();

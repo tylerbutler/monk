@@ -57,7 +57,13 @@ export class MatchAuthority extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      this.record = await loadRecord(ctx.storage);
+      try { this.record = await loadRecord(ctx.storage); }
+      catch {
+        // A record that cannot load can never expire either: delete it now, so that 24-hour retention holds.
+        console.error("monk", "invalid_record_deleted");
+        await ctx.storage.deleteAlarm(); await ctx.storage.deleteAll();
+        this.record = null;
+      }
       if (this.record) {
         if (Date.now() >= this.record.expiresAtMs) { await this.expire(); return; }
         // Waking from idle hibernation also runs this constructor. A running round keeps a tick timer, so it
