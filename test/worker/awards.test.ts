@@ -208,6 +208,20 @@ it("recovers collected rounds without outage credit", async () => {
   expect((await match.read()).awardData!.players[match.ids[0]].eligibleMs).toBe(saved.players[match.ids[0]].eligibleMs + 1000);
 });
 
+it("keeps paused award timing across idle hibernation", async () => {
+  const match = await preparedConversion();
+  await match.convert();
+  await hostCommand(match.host, { type: "pause" });
+  const saved = (await match.read()).awardData!;
+  expect(saved.players[match.ids[1]].pendingComebackEligibleMs).not.toBeNull();
+  match.other.messages.length = 0;
+  await evictDurableObject(match.stub);
+  match.host.send({ version: 1, type: "snapshot_request" });
+  await match.host.next("snapshot");
+  expect((await match.read()).awardData!.players).toEqual(saved.players);
+  expect(match.other.messages.filter(m => m.type === "snapshot")).toEqual([]);
+});
+
 it.each(["lobby", "running", "paused", "ended"] as const)("recovers %s records without award data with honest coverage", async phase => {
   const credentials = await createMatch();
   await joinMatch(credentials.matchCode);

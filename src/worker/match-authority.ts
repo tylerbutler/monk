@@ -5,7 +5,7 @@ import type { EngineState, EngineTransition } from "./engine";
 import { issueToken, verifyToken } from "./auth";
 import { commitRecord, loadRecord } from "./storage";
 import type { MatchRecord } from "./storage";
-import { actorSchema, channelJoinSchema, joinReplySchema, gamePreset, isFactionChange, locationInactivityMs, parseClientMessage, serverMessageSchema } from "../shared/protocol";
+import { actorSchema, channelJoinSchema, joinReplySchema, gamePreset, isFactionChange, locationInactivityMs, parseClientMessage, serverMessageSchema, trialStatusSchema } from "../shared/protocol";
 import type { ClientMessage, ClockEstimate, ClockProbeSample, CommandOutcome, EngineEvent, FeedbackSummary, Observation, ServerBody, TrialStatus, VerifiedActor } from "../shared/protocol";
 import { estimateClock, normalizeObservation } from "../shared/clock";
 import { gameObservation } from "./locations";
@@ -60,16 +60,26 @@ export class MatchAuthority extends DurableObject<Env> {
       this.record = await loadRecord(ctx.storage);
       if (this.record) {
         if (Date.now() >= this.record.expiresAtMs) { await this.expire(); return; }
+        // Waking from idle hibernation also runs this constructor. A running round keeps a tick timer, so it
+        // does not hibernate: only then did a restart lose state (dwell, timing) that clients must hear about.
+        const recovering = this.record.checkpoint.phase === "running";
         const engine = restoreEngine(this.record.checkpoint, Date.now());
         const frame = awardFrameFor(engine);
         const record = { ...this.record, checkpoint: checkpointEngine(engine, engine.last_at),
           awardData: this.record.awardData === null
             ? this.record.checkpoint.phase === "ended" ? null :
               createAwardData(frame, this.record.checkpoint.phase === "lobby" ? "complete" : "partial")
-            : recoverAwardData(this.record.awardData, frame) };
+            : recovering ? recoverAwardData(this.record.awardData, frame) : { ...this.record.awardData, lastFrame: frame } };
         await commitRecord(ctx.storage, record, []);
         this.record = record;
         this.engine = engine;
+        const savedTrial: unknown = await ctx.storage.get("trial");
+        if (savedTrial !== undefined) {
+          const trial = trialStatusSchema.safeParse(savedTrial);
+          if (trial.success && record.checkpoint.phase === "lobby" &&
+            trial.data.playerIds.every(id => record.checkpoint.players.some(p => p.id === id))) this.trial = trial.data;
+          else await ctx.storage.delete("trial");
+        }
         for (const socket of ctx.getWebSockets()) {
           try {
             const raw: unknown = socket.deserializeAttachment();
@@ -77,9 +87,9 @@ export class MatchAuthority extends DurableObject<Env> {
             const connection = attachmentSchema.parse(raw), now = Date.now();
             if (connection.savedAtMs > now || connection.expiresAtMs !== record.expiresAtMs ||
               connection.actor && !this.validActor(connection.actor)) throw new Error("Invalid restored authority.");
-            this.connections.set(socket, { ...connection, streamId: crypto.randomUUID(), streamSeq: 0 });
+            this.connections.set(socket, recovering ? { ...connection, streamId: crypto.randomUUID(), streamSeq: 0 } : connection);
             await this.applyChannel(socket, unwrap(channels.restore(connection.protocol, now, now - connection.savedAtMs)));
-            if (this.joined(socket)) await this.snapshot(socket);
+            if (this.joined(socket)) { if (recovering) await this.snapshot(socket); }
             else if (this.connections.has(socket)) {
               this.attachment(socket).actor = null;
               if (connection.actor) this.attachment(socket).authDeadlineMs = now + 5000;
@@ -87,6 +97,7 @@ export class MatchAuthority extends DurableObject<Env> {
             }
           } catch { await this.failConnection(socket); }
         }
+        this.scheduleTick();
         await this.scheduleAlarm();
       } else {
         for (const socket of ctx.getWebSockets()) socket.close(1011, "Match unavailable");
@@ -290,12 +301,22 @@ export class MatchAuthority extends DurableObject<Env> {
     this.engine = next.state;
     if (record.checkpoint.phase === "ended") { this.lastKnownPositions.clear(); this.reports.clear(); this.captureTimings.clear(); }
     if (record.checkpoint.phase === "ended" || (record.checkpoint.phase === "paused" && !this.view({ id: "", host: false, playerId: null }).resumeChecking)) {
-      this.trial = null; this.clearMeasurements();
+      await this.endTrial();
     }
     this.scheduleTick();
   }
   private trialFor(actor: VerifiedActor): TrialStatus | null {
     return this.trial && (actor.host || (actor.playerId !== null && this.trial.playerIds.includes(actor.playerId))) ? this.trial : null;
+  }
+  /** Keeps the lobby trial selection in storage, so that it survives idle hibernation. */
+  private async setTrial(trial: TrialStatus | null): Promise<void> {
+    if (trial === null && this.trial === null) return;
+    this.trial = trial;
+    if (trial) await this.ctx.storage.put("trial", trial);
+    else await this.ctx.storage.delete("trial");
+  }
+  private async endTrial(): Promise<void> {
+    this.clearMeasurements(); await this.setTrial(null);
   }
   private clearMeasurements(): void {
     this.measurements.clear(); this.lastReceipts.clear();
@@ -509,7 +530,7 @@ export class MatchAuthority extends DurableObject<Env> {
         try { await this.accept(next, outcome); } catch { await error("storage_failed", "State was not saved. Retry the same command ID.", message.commandId); return; }
         if (outcome.accepted && (message.command.type === "begin_resume" || message.command.type === "cancel_resume" ||
           message.command.type === "pause" || message.command.type === "end" || message.command.type === "start")) {
-          this.trial = null; this.clearMeasurements();
+          await this.endTrial();
         }
         await this.broadcast(next.events, outcome, socket, operation); return;
       }
@@ -534,17 +555,18 @@ export class MatchAuthority extends DurableObject<Env> {
           !message.playerIds.every(id => this.record!.checkpoint.players.some(p => p.id === id))) {
           await error("trial_invalid", "Select two different joined players in the lobby."); return;
         }
-        this.trial = { playerIds: message.playerIds, readyIds: [], collecting: false, referenceM: message.referenceM };
-        this.clearMeasurements(); await this.broadcast([]); return;
+        this.clearMeasurements();
+        await this.setTrial({ playerIds: message.playerIds, readyIds: [], collecting: false, referenceM: message.referenceM });
+        await this.broadcast([]); return;
       }
       if (message.type === "trial_ready") {
         if (!this.trial || !actor.playerId || !this.trial.playerIds.includes(actor.playerId)) {
           await error("trial_invalid", "You are not in the selected trial pair."); return;
         }
-        if (!message.consent) { this.trial = null; this.clearMeasurements(); }
+        if (!message.consent) { await this.endTrial(); }
         else {
-          this.trial.readyIds = Array.from(new Set([...this.trial.readyIds, actor.playerId]));
-          this.trial.collecting = this.trial.readyIds.length === 2;
+          const readyIds = Array.from(new Set([...this.trial.readyIds, actor.playerId]));
+          await this.setTrial({ ...this.trial, readyIds, collecting: readyIds.length === 2 });
           this.scheduleTick();
         }
         await this.broadcast([]); return;
@@ -553,7 +575,7 @@ export class MatchAuthority extends DurableObject<Env> {
         if (!actor.host && (!actor.playerId || !this.trial?.playerIds.includes(actor.playerId))) {
           await error("forbidden", "Only the trial pair or host can stop the trial."); return;
         }
-        this.trial = null; this.clearMeasurements();
+        await this.endTrial();
         await this.broadcast([]); return;
       }
       if (message.type === "position") {
@@ -627,7 +649,7 @@ export class MatchAuthority extends DurableObject<Env> {
         }
         this.measurements.delete(actor.playerId);
         this.lastReceipts.delete(actor.playerId);
-        if (this.trial?.playerIds.includes(actor.playerId)) { this.trial = null; this.clearMeasurements(); }
+        if (this.trial?.playerIds.includes(actor.playerId)) { await this.endTrial(); }
         await this.broadcast(next.events); return;
       }
       if (message.type === "feedback_seen") {
@@ -682,7 +704,7 @@ export class MatchAuthority extends DurableObject<Env> {
           if (known) this.lastKnownPositions.set(actor.playerId, { ...known, sharing: false });
           this.measurements.delete(actor.playerId);
           this.lastReceipts.delete(actor.playerId);
-          if (this.trial?.playerIds.includes(actor.playerId)) { this.trial = null; this.clearMeasurements(); }
+          if (this.trial?.playerIds.includes(actor.playerId)) { await this.endTrial(); }
           await this.broadcast(next.events);
         }
       }

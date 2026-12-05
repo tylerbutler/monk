@@ -140,6 +140,20 @@ it("recovers running as paused, preserves committed duration, and clears observa
   } });
 });
 
+it("keeps a lobby trial selection and private streams across idle hibernation", async () => {
+  const { credentials, a, b } = await trial();
+  const stub = env.MATCHES.get(env.MATCHES.idFromName(credentials.matchCode));
+  a.send({ version: 1, type: "snapshot_request" });
+  const before = await a.next("snapshot");
+  a.messages.length = 0; b.messages.length = 0;
+  await evictDurableObject(stub);
+  a.send({ version: 1, type: "trial_ready", consent: true });
+  const update = await a.next("update");
+  expect(update).toMatchObject({ streamId: before.streamId, streamSeq: before.streamSeq + 1,
+    trial: { readyIds: [update.snapshot.ownPlayerId], collecting: false } });
+  expect([...a.messages, ...b.messages].filter(m => m.type === "snapshot" || m.type === "error")).toEqual([]);
+});
+
 it("drops removed play-area metadata in a supported checkpoint on the next commit", async () => {
   const credentials = await createMatch();
   const stub = env.MATCHES.get(env.MATCHES.idFromName(credentials.matchCode));
