@@ -34,11 +34,10 @@ function toCommand(c: DomainCommand): d.Command$ {
   switch (c.type) {
     case "join": return d.Command$Join(c.playerId, c.label, factions[c.faction]);
     case "leave": return d.Command$Leave(c.playerId);
-    case "configure": return d.Command$Configure(c.mode, toParameters(c.parameters), c.approved, c.deviceLimitations);
+    case "configure": return d.Command$Configure(toParameters(c.parameters));
     case "start": return d.Command$Start();
     case "pause": return d.Command$Pause();
     case "begin_resume": return d.Command$BeginResume();
-    case "cancel_resume": return d.Command$CancelResume();
     case "end": return d.Command$End();
     case "set_faction": return d.Command$SetFaction(c.playerId, factions[c.faction]);
   }
@@ -46,9 +45,8 @@ function toCommand(c: DomainCommand): d.Command$ {
 function player(p: d.Player$) { return { id: p.id, label: p.label, faction: faction(p.faction), graceMs: p.grace }; }
 function fromCheckpoint(c: d.Checkpoint$): EngineCheckpoint {
   return checkpointSchema.parse({
-    id: c.id, hostId: c.host_id, createdAtMs: c.created_at, phase: c.phase, mode: c.mode,
-    parameters: fromParameters(nullable(c.parameters)), approved: c.approved,
-    deviceLimitations: c.limitations, players: c.players.toArray().map(player),
+    id: c.id, hostId: c.host_id, createdAtMs: c.created_at, phase: c.phase,
+    parameters: fromParameters(nullable(c.parameters)), players: c.players.toArray().map(player),
     remainingMs: c.remaining, eventSeq: c.event_seq,
   });
 }
@@ -89,8 +87,8 @@ export function awardFrameFor(state: EngineState): AwardFrame {
 }
 export function restoreEngine(raw: EngineCheckpoint, nowMs: number): EngineState {
   const c = checkpointSchema.parse(raw);
-  return rules.restore(d.Checkpoint$Checkpoint(c.id, c.hostId, c.createdAtMs, c.phase, c.mode,
-    option(c.parameters && toParameters(c.parameters)), c.approved, c.deviceLimitations,
+  return rules.restore(d.Checkpoint$Checkpoint(c.id, c.hostId, c.createdAtMs, c.phase,
+    option(c.parameters && toParameters(c.parameters)),
     toList(c.players.map(p => d.Player$Player(p.id, p.label, factions[p.faction], p.graceMs))), c.remainingMs, c.eventSeq), nowMs);
 }
 function radarFor(state: EngineState, c: EngineCheckpoint, playerId: string | null, nowMs: number, canHost: boolean,
@@ -153,7 +151,7 @@ export function snapshotFor(state: EngineState, playerId: string | null, nowMs: 
   }));
   const nearby = v.nearby.toArray();
   return snapshotSchema.parse({
-    matchId: c.id, phase: c.phase, mode: c.mode, ownPlayerId: own?.id ?? null,
+    matchId: c.id, phase: c.phase, ownPlayerId: own?.id ?? null,
     ownFaction: own ? faction(own.faction) : null,
     roster: c.players.map(p => ({ ...p, active: active.has(p.id) })),
     remainingMs: c.remainingMs, graceMs: own?.grace ?? null,
@@ -162,9 +160,7 @@ export function snapshotFor(state: EngineState, playerId: string | null, nowMs: 
     nearby: { rock: nearby.filter(p => faction(p.faction) === "rock").length,
       paper: nearby.filter(p => faction(p.faction) === "paper").length,
       scissors: nearby.filter(p => faction(p.faction) === "scissors").length },
-    qualityReasons: v.quality.toArray(), parameters: c.parameters, approved: c.approved,
-    deviceLimitations: c.deviceLimitations,
-    resumeChecking: v.resume_checking, canHost,
+    parameters: c.parameters, canHost,
     radar: radarFor(state, c, playerId, nowMs, canHost, positions),
   });
 }
@@ -176,10 +172,6 @@ export function suspendEngine(state: EngineState, playerId: string): EngineState
 }
 
 import * as proximity from "../../rules/build/dev/javascript/monk_rules/monk_rules/proximity.mjs";
-
-export function isSuperior(attacker: Faction, target: Faction): boolean {
-  return rules.is_superior(factions[attacker], factions[target]);
-}
 
 export function createEngine(input: { id: string; hostId: string; createdAtMs: number }): EngineState {
   return rules.new_match(input.id, input.hostId, input.createdAtMs);

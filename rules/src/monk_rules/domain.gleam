@@ -10,10 +10,7 @@ pub type Match {
     host_id: String,
     created_at: Int,
     phase: String,
-    mode: String,
     parameters: Option(Parameters),
-    approved: Bool,
-    limitations: String,
     players: List(Player),
     observations: List(Position),
     attacks: List(Attack),
@@ -21,7 +18,6 @@ pub type Match {
     last_at: Int,
     event_seq: Int,
     encounter_seq: Int,
-    resume_at: Option(Int),
   )
 }
 
@@ -64,16 +60,10 @@ pub type Actor {
 pub type Command {
   Join(id: String, label: String, faction: Faction)
   Leave(id: String)
-  Configure(
-    mode: String,
-    parameters: Parameters,
-    approved: Bool,
-    limitations: String,
-  )
+  Configure(parameters: Parameters)
   Start
   Pause
   BeginResume
-  CancelResume
   End
   SetFaction(id: String, faction: Faction)
 }
@@ -111,10 +101,7 @@ pub type Checkpoint {
     host_id: String,
     created_at: Int,
     phase: String,
-    mode: String,
     parameters: Option(Parameters),
-    approved: Bool,
-    limitations: String,
     players: List(Player),
     remaining: Int,
     event_seq: Int,
@@ -128,8 +115,6 @@ pub type PlayerView {
     attacks: List(Attack),
     active: List(String),
     nearby: List(Player),
-    quality: List(String),
-    resume_checking: Bool,
   )
 }
 

@@ -20,7 +20,7 @@ it("validates credentials only in strict channel joins", () => {
 it("requires a complete snapshot in a strict join reply", () => {
   const reply = { identity: { playerId: "p1", canHost: true, expiresAtMs: 10000 },
     state: { version: 1, type: "snapshot", streamId: "stream", streamSeq: 1,
-      snapshot: snapshotFor(runningFixture(["rock", "paper"]), "p1", 0), trial: null, startChecking: false } };
+      snapshot: snapshotFor(runningFixture(["rock", "paper"]), "p1", 0), trial: null } };
   expect(joinReplySchema.safeParse(reply).success).toBe(true);
   expect(joinReplySchema.safeParse({ ...reply, state: {} }).success).toBe(false);
   expect(joinReplySchema.safeParse({ ...reply, token: "secret" }).success).toBe(false);
@@ -39,8 +39,7 @@ it("stores no location or dwell in a checkpoint", () => {
 });
 it("accepts round configuration without play-area metadata", () => {
   expect(parseClientMessage({ version: 1, type: "host_command", commandId: "configure-1",
-    command: { type: "configure", mode: "test", parameters, approved: false,
-      deviceLimitations: "Synthetic tests only" } }).ok).toBe(true);
+    command: { type: "configure", parameters } }).ok).toBe(true);
 });
 it("rejects invalid tracking parameters", () => {
   expect(parametersSchema.safeParse({ entryRadiusM: 12, retentionRadiusM: 10,

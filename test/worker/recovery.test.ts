@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { SELF, evictDurableObject, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { advanceEngine, checkpointEngine, restoreEngine, snapshotFor } from "../../src/worker/engine";
+import { checkpointEngine, snapshotFor } from "../../src/worker/engine";
 import { commitRecord, loadRecord } from "../../src/worker/storage";
 import { command, pulse, runningFixture } from "../fixtures";
 import { closeSockets, connect, createMatch, hostCommand, joinMatch, probe, runningMatch } from "./helpers";
@@ -108,7 +108,7 @@ it("resumes a paused round directly without restoring influence", async () => {
   vi.spyOn(Date, "now").mockReturnValue(Date.now());
   const resumed = await hostCommand(host, { type: "begin_resume" });
   expect(resumed.snapshot).toMatchObject({
-    phase: "running", resumeChecking: false, remainingMs: paused.snapshot.remainingMs, outgoing: null, incoming: [],
+    phase: "running", remainingMs: paused.snapshot.remainingMs, outgoing: null, incoming: [],
   });
 });
 
@@ -135,7 +135,7 @@ it("recovers running as paused, preserves committed duration, and clears observa
   const client = await connect({ ...credentials, playerToken: null });
   client.send({ version: 1, type: "snapshot_request" });
   expect(await client.next("snapshot")).toMatchObject({ snapshot: {
-    phase: "paused", remainingMs: 599000, outgoing: null, resumeChecking: false,
+    phase: "paused", remainingMs: 599000, outgoing: null,
     roster: [{ active: false }, { active: false }],
   } });
 });
@@ -186,17 +186,6 @@ it("still rejects unrelated stored checkpoint fields during legacy cleanup", asy
   });
 });
 
-it("keeps legacy pure normal-mode resume checks frozen and cancelable", () => {
-  const paused = command(runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal"), 500, { type: "pause" }).state;
-  const check = command(paused, 10000, { type: "begin_resume" }).state;
-  expect(snapshotFor(check, "p1", 15000)).toMatchObject({ phase: "paused", remainingMs: 599500, resumeChecking: true });
-  expect(snapshotFor(command(check, 15000, { type: "cancel_resume" }).state, "p1", 15000).resumeChecking).toBe(false);
-  expect(snapshotFor(command(check, 20000).state, "p1", 20000)).toMatchObject({ phase: "paused", resumeChecking: false });
-  const restored = restoreEngine(checkpointEngine(check, 15000), 100000);
-  const one = advanceEngine(restored, { nowMs: 100000, actor: null, commands: [], observations: [] });
-  expect(snapshotFor(one.state, "p1", 100000).phase).toBe("paused");
-});
-
 it.each(["test", "normal"] as const)("migrates saved %s rooms without losing identity or duration", async mode => {
   const credentials = await createMatch();
   await joinMatch(credentials.matchCode);
@@ -204,29 +193,31 @@ it.each(["test", "normal"] as const)("migrates saved %s rooms without losing ide
   const original = await runInDurableObject(stub, async (_, state) => {
     const record = await loadRecord(state.storage);
     if (!record) throw new Error("Missing legacy room");
-    const legacy = { ...record, awardData: null, checkpoint: { ...record.checkpoint, mode, phase: "running" as const,
+    const legacy = { ...record, awardData: null, checkpoint: { ...record.checkpoint, phase: "running" as const,
       remainingMs: 123456, parameters: { ...record.checkpoint.parameters!,
         entryRadiusM: 19, retentionRadiusM: 29, freshnessMs: 5000, dwellMs: 4000 } } };
     await commitRecord(state.storage, legacy, []);
+    // Earlier versions saved a mode, an approval flag and device limitations in the checkpoint.
+    await putStoredItem(state.storage, "checkpoint",
+      { ...legacy.checkpoint, mode, approved: mode === "normal", deviceLimitations: "Old notes" });
     return legacy;
   });
   await evictDurableObject(stub);
   const host = await connect(credentials);
   host.send({ version: 1, type: "snapshot_request" });
   const snapshot = (await host.next("snapshot")).snapshot;
-  expect(snapshot).toMatchObject({ phase: "paused", mode: "test", remainingMs: 123456,
+  expect(snapshot).not.toHaveProperty("mode");
+  expect(snapshot).toMatchObject({ phase: "paused", remainingMs: 123456,
     parameters: { entryRadiusM: 19, retentionRadiusM: 29, freshnessMs: 30000, dwellMs: 4000 } });
   expect(snapshot.roster.map(({ active: _, ...p }) => p)).toEqual(original.checkpoint.players);
   const stored = await runInDurableObject(stub, (_, state) => loadRecord(state.storage));
   expect(stored?.sessions).toEqual(original.sessions);
-  expect(stored?.checkpoint).toMatchObject({ phase: "paused", mode: "test", remainingMs: 123456 });
+  expect(stored?.checkpoint).toMatchObject({ phase: "paused", remainingMs: 123456 });
+  expect(Object.keys(stored?.checkpoint ?? {})).not.toEqual(expect.arrayContaining(["mode"]));
   expect((await hostCommand(host, { type: "begin_resume" })).snapshot.phase).toBe("running");
 });
 
-it("pauses normal mode when a connected faction has stale fixes but not test mode", () => {
-  const normal = runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal");
-  const paused = advanceEngine(normal, { nowMs: 1500, actor: null, commands: [], observations: [] });
-  expect(snapshotFor(paused.state, "p1", 1500).phase).toBe("paused");
+it("keeps a round running when fixes go stale", () => {
   expect(snapshotFor(command(runningFixture(["rock", "paper"]), 1500).state, "p1", 1500).phase).toBe("running");
 });
 

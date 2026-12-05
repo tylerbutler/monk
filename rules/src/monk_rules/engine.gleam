@@ -3,16 +3,11 @@ import gleam/list
 import gleam/option.{None, Some}
 import monk_rules/conversion
 import monk_rules/domain.{
-  type Checkpoint, type Faction, type Match, type Player, type PlayerView,
-  type StepInput, type StepResult, BeginResume, CancelResume, Checkpoint,
-  Configure, End, Join, Leave, Match, Pause, Player, PlayerView, SetFaction,
-  Start, StepResult,
+  type Checkpoint, type Match, type Player, type PlayerView, type StepInput,
+  type StepResult, BeginResume, Checkpoint, Configure, End, Join, Leave, Match,
+  Pause, Player, PlayerView, SetFaction, Start, StepResult,
 }
 import monk_rules/proximity
-
-pub fn is_superior(attacker: Faction, target: Faction) -> Bool {
-  conversion.is_superior(attacker, target)
-}
 
 pub fn new_match(id: String, host_id: String, created_at: Int) -> Match {
   Match(
@@ -20,10 +15,7 @@ pub fn new_match(id: String, host_id: String, created_at: Int) -> Match {
     host_id,
     created_at,
     "lobby",
-    "test",
     None,
-    False,
-    "",
     [],
     [],
     [],
@@ -31,7 +23,6 @@ pub fn new_match(id: String, host_id: String, created_at: Int) -> Match {
     created_at,
     0,
     0,
-    None,
   )
 }
 
@@ -73,7 +64,6 @@ fn phase(
       state: Match(
         ..result.state,
         phase: next,
-        resume_at: None,
         observations: case next == "running" {
           True -> result.state.observations
           False -> []
@@ -100,28 +90,6 @@ fn active(state: Match, now: Int) -> List(Player) {
       list.filter(state.players, fn(x) {
         proximity.usable(state, x, now, p.accuracy)
       })
-  }
-}
-
-fn populations(players: List(Player)) -> Bool {
-  list.all([domain.Rock, domain.Paper, domain.Scissors], fn(f) {
-    list.any(players, fn(p) { p.faction == f })
-  })
-}
-
-fn ready(state: Match, now: Int, start: Bool) -> Bool {
-  let players = active(state, now)
-  case state.mode {
-    "test" -> list.length(state.players) >= 2
-    _ ->
-      list.length(players) == 6
-      && populations(players)
-      && {
-        !start
-        || list.all([domain.Rock, domain.Paper, domain.Scissors], fn(f) {
-          list.count(players, fn(p) { p.faction == f }) == 2
-        })
-      }
   }
 }
 
@@ -161,7 +129,6 @@ fn apply_command(
     Join(id, label, faction) -> {
       case
         state.phase == "ended"
-        || { state.mode != "test" && state.phase != "lobby" }
         || list.any(state.players, fn(p) { p.id == id })
         || list.length(state.players) >= 100
       {
@@ -181,43 +148,27 @@ fn apply_command(
           )
       }
     }
-    Configure(mode, parameters, approved, limitations) -> {
+    Configure(parameters) ->
       case state.phase != "lobby" {
         True -> reject(result, "Settings are fixed for this round.")
-        False -> {
-          // Approval belongs to the supplied complete parameter set.
+        False ->
           StepResult(
             ..result,
             state: Match(
               ..state,
-              mode: mode,
               parameters: Some(parameters),
-              approved: approved
-                && limitations != ""
-                && state.parameters == Some(parameters),
-              limitations: limitations,
               remaining: parameters.duration,
             ),
           )
-        }
       }
-    }
     Start ->
       case state.phase, state.parameters {
-        "lobby", Some(_) -> {
-          case
-            ready(state, input.now, True)
-            && { state.mode == "test" || state.approved }
-          {
+        "lobby", Some(_) ->
+          case list.length(state.players) >= 2 {
             True -> phase(result, "running", "Round started.", input.now)
             False ->
-              reject(result, case state.mode {
-                "test" -> "Join at least two players before starting."
-                _ ->
-                  "Fresh consenting players, balanced normal factions and approved parameters are required."
-              })
+              reject(result, "Join at least two players before starting.")
           }
-        }
         _, _ ->
           reject(result, "Set all parameters before starting a lobby round.")
       }
@@ -227,29 +178,8 @@ fn apply_command(
         False -> reject(result, "Round is not running.")
       }
     BeginResume ->
-      case state.phase == "paused" && state.resume_at == None {
-        True ->
-          case state.mode {
-            "test" -> phase(result, "running", "Round resumed.", input.now)
-            _ ->
-              StepResult(
-                ..result,
-                state: Match(
-                  ..state,
-                  observations: [],
-                  resume_at: Some(input.now),
-                ),
-              )
-          }
-        False -> reject(result, "Round must be paused before a resume check.")
-      }
-    CancelResume ->
       case state.phase == "paused" {
-        True ->
-          StepResult(
-            ..result,
-            state: Match(..state, observations: [], resume_at: None),
-          )
+        True -> phase(result, "running", "Round resumed.", input.now)
         False -> reject(result, "Round is not paused.")
       }
     End ->
@@ -261,10 +191,7 @@ fn apply_command(
       case list.find(state.players, fn(p) { p.id == id }) {
         Error(_) -> reject(result, "Player is not in the roster.")
         Ok(player) ->
-          case
-            state.phase == "ended"
-            || { state.mode == "normal" && state.phase != "lobby" }
-          {
+          case state.phase == "ended" {
             True ->
               reject(
                 result,
@@ -355,38 +282,8 @@ pub fn step(state: Match, input: StepInput) -> StepResult {
     True -> phase(initial, "ended", "Round time elapsed.", now)
     False -> initial
   }
-  let applied =
-    list.fold(input.commands, initial, fn(r, c) { apply_command(r, c, input) })
-  let applied = case applied.state.phase, applied.state.resume_at {
-    "paused", Some(started) ->
-      case now - started >= 10_000 {
-        True -> phase(applied, "paused", "Resume check timed out.", now)
-        False ->
-          case ready(applied.state, now, False) {
-            True -> phase(applied, "running", "Freshness check passed.", now)
-            False -> applied
-          }
-      }
-    _, _ -> applied
-  }
-  let applied = case
-    applied.state.phase == "running"
-    && applied.state.mode == "normal"
-    && !populations(active(applied.state, now))
-  {
-    True ->
-      phase(applied, "paused", "A faction has no fresh active player.", now)
-    False -> applied
-  }
-  let resolved = conversion.resolve(applied, now)
-  case
-    resolved.state.phase == "running"
-    && resolved.state.mode == "normal"
-    && !populations(resolved.state.players)
-  {
-    True -> phase(resolved, "ended", "A faction was eliminated.", now)
-    False -> resolved
-  }
+  list.fold(input.commands, initial, fn(r, c) { apply_command(r, c, input) })
+  |> conversion.resolve(now)
 }
 
 pub fn forget(state: Match, player_id: String) -> Match {
@@ -403,10 +300,7 @@ pub fn checkpoint(state: Match, now: Int) -> Checkpoint {
     state.host_id,
     state.created_at,
     state.phase,
-    state.mode,
     state.parameters,
-    state.approved,
-    state.limitations,
     state.players,
     state.remaining,
     state.event_seq,
@@ -422,10 +316,7 @@ pub fn restore(saved: Checkpoint, now: Int) -> Match {
       True -> "paused"
       False -> saved.phase
     },
-    saved.mode,
     saved.parameters,
-    saved.approved,
-    saved.limitations,
     saved.players,
     [],
     [],
@@ -433,7 +324,6 @@ pub fn restore(saved: Checkpoint, now: Int) -> Match {
     now,
     saved.event_seq,
     0,
-    None,
   )
 }
 
@@ -465,22 +355,11 @@ pub fn view_for(
       }
     _, _ -> []
   }
-  let quality = case own, state.parameters {
-    None, _ -> []
-    Some(_), None -> ["Parameters are not set."]
-    Some(player), Some(p) ->
-      case proximity.usable(state, player, now, p.accuracy) {
-        True -> []
-        False -> ["Location is stale, unavailable, or too uncertain."]
-      }
-  }
   PlayerView(
     checkpoint(state, now),
     own,
     state.attacks,
     list.map(active, fn(p) { p.id }),
     nearby,
-    quality,
-    state.resume_at != None,
   )
 }

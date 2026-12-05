@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { SELF } from "cloudflare:test";
-import { isSuperior } from "../../src/worker/engine";
+import { createEngine } from "../../src/worker/engine";
 
 it("runs compiled Gleam inside the Workers runtime", () => {
-  expect(isSuperior("paper", "rock")).toBe(true);
+  expect(createEngine({ id: "m1", hostId: "h1", createdAtMs: 0 }).phase).toBe("lobby");
 });
 
 it("returns a JSON 404 for unknown API routes", async () => {

@@ -9,9 +9,7 @@ export type Faction = z.infer<typeof factionSchema>;
 const id = z.string().min(1).max(128);
 const time = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const positive = z.number().finite().positive();
-export const modeSchema = z.enum(["test", "normal"]);
 export const phaseSchema = z.enum(["lobby", "running", "paused", "ended"]);
-export type MatchMode = z.infer<typeof modeSchema>;
 export type MatchPhase = z.infer<typeof phaseSchema>;
 export const parametersSchema = z.strictObject({
   entryRadiusM: positive.max(10000), retentionRadiusM: positive.max(10000),
@@ -25,8 +23,6 @@ export const gamePreset: RuleParameters = {
   entryRadiusM: 30, retentionRadiusM: 40, maxAccuracyM: 15,
   freshnessMs: locationInactivityMs, dwellMs: 30000, graceMs: 3000, roundDurationMs: 600000,
 };
-export const testPreset = gamePreset;
-export const testDeviceLimitations = "Uncalibrated test preset; phone accuracy not measured.";
 export const positionSchema = z.strictObject({
   seq: time, capturedAtMs: time, latitude: z.number().finite().min(-90).max(90),
   longitude: z.number().finite().min(-180).max(180), accuracyM: positive.max(100000),
@@ -37,16 +33,12 @@ export const observationSchema = positionSchema.extend({ playerId: id, expiresAt
 export type Observation = z.infer<typeof observationSchema>;
 export const actorSchema = z.strictObject({ id, host: z.boolean(), playerId: id.nullable() });
 export type VerifiedActor = z.infer<typeof actorSchema>;
-export const configureSchema = z.strictObject({
-  type: z.literal("configure"), mode: modeSchema, parameters: parametersSchema,
-  approved: z.boolean(), deviceLimitations: z.string().max(1000),
-});
+export const configureSchema = z.strictObject({ type: z.literal("configure"), parameters: parametersSchema });
 export const hostCommandSchema = z.discriminatedUnion("type", [
   configureSchema,
   z.strictObject({ type: z.literal("start") }),
   z.strictObject({ type: z.literal("pause") }),
   z.strictObject({ type: z.literal("begin_resume") }),
-  z.strictObject({ type: z.literal("cancel_resume") }),
   z.strictObject({ type: z.literal("end") }),
   z.strictObject({ type: z.literal("set_faction"), playerId: id, faction: factionSchema }),
 ]);
@@ -76,9 +68,7 @@ export function isFactionChange(event: EngineEvent): boolean {
 }
 const playerSchema = z.strictObject({ id, label: z.string().max(80), faction: factionSchema, graceMs: time });
 export const checkpointSchema = z.strictObject({
-  id, hostId: id, createdAtMs: time, phase: phaseSchema, mode: modeSchema,
-  parameters: parametersSchema.nullable(), approved: z.boolean(),
-  deviceLimitations: z.string().max(1000),
+  id, hostId: id, createdAtMs: time, phase: phaseSchema, parameters: parametersSchema.nullable(),
   players: z.array(playerSchema).max(100), remainingMs: time, eventSeq: time,
 });
 export type EngineCheckpoint = z.infer<typeof checkpointSchema>;
@@ -129,15 +119,13 @@ const radarSchema = z.strictObject({
   })).max(100),
 });
 export const snapshotSchema = z.strictObject({
-  matchId: id, phase: phaseSchema, mode: modeSchema,
+  matchId: id, phase: phaseSchema,
   ownPlayerId: id.nullable(), ownFaction: factionSchema.nullable(),
   roster: z.array(playerSchema.extend({ active: z.boolean() })),
   remainingMs: time, graceMs: time.nullable(),
   outgoing: progressSchema.nullable(), incoming: z.array(progressSchema),
   nearby: z.strictObject({ rock: time, paper: time, scissors: time }),
-  qualityReasons: z.array(z.string()), parameters: parametersSchema.nullable(),
-  approved: z.boolean(), deviceLimitations: z.string(),
-  resumeChecking: z.boolean(), canHost: z.boolean(),
+  parameters: parametersSchema.nullable(), canHost: z.boolean(),
   radar: radarSchema.nullable(),
   feedback: feedbackSummarySchema.optional(),
   roundResults: roundResultsSchema.optional(),
@@ -189,7 +177,7 @@ export const outcomeSchema = z.strictObject({ commandId: id, accepted: z.boolean
 export type CommandOutcome = z.infer<typeof outcomeSchema>;
 const stream = { ...envelope, streamId: id, streamSeq: time };
 const stateMessage = {
-  snapshot: snapshotSchema, trial: trialStatusSchema.nullable(), startChecking: z.boolean(),
+  snapshot: snapshotSchema, trial: trialStatusSchema.nullable(),
 };
 const snapshotMessageSchema = z.strictObject({
   ...stream, type: z.literal("snapshot"), ...stateMessage, factionHistory: z.array(eventSchema).optional(),

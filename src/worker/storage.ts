@@ -7,9 +7,11 @@ const sessionSchema = z.strictObject({
   id: z.string().min(1), host: z.boolean(), playerId: z.string().nullable(),
   verifier: z.string().regex(/^[0-9a-f]{64}$/),
 });
+// Records saved by earlier versions can hold removed fields: accept them, then drop them.
 const storedCheckpointSchema = checkpointSchema.extend({
-  playArea: z.string().max(1000).optional(),
-}).transform(({ playArea: _removed, ...checkpoint }) => checkpoint);
+  playArea: z.string().max(1000).optional(), mode: z.enum(["test", "normal"]).optional(),
+  approved: z.boolean().optional(), deviceLimitations: z.string().max(1000).optional(),
+}).transform(({ playArea: _playArea, mode: _mode, approved: _approved, deviceLimitations: _limitations, ...checkpoint }) => checkpoint);
 export const recordSchema = z.strictObject({
   matchCode: z.string().regex(/^[A-Z2-9]{8}$/),
   createdAtMs: z.number().int().nonnegative(), expiresAtMs: z.number().int().nonnegative(),
@@ -165,7 +167,7 @@ export async function loadRecord(storage: DurableObjectStorage): Promise<MatchRe
   if (stored === null) { cache.delete(storage); return null; }
   cache.set(storage, stored);
   const record = decode(stored);
-  return { ...record, checkpoint: { ...record.checkpoint, mode: "test",
+  return { ...record, checkpoint: { ...record.checkpoint,
     parameters: { ...(record.checkpoint.parameters ?? gamePreset), freshnessMs: locationInactivityMs } } };
 }
 export async function commitRecord(

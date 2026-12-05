@@ -160,7 +160,6 @@ export function connectMatch(credentials: SavedSession, handlers: ConnectionHand
     if (message.type === "error" && ["expired", "unauthorized"].includes(message.code)) {
       handlers.onMessage(message); sessionEnded(message.reason); return;
     }
-    if (message.type === "error" && message.code === "auth_timeout") { reconnect(); return; }
     if (leaving) return;
     if (message.type === "snapshot") {
       if (message.streamId === streamId && message.streamSeq <= cursor) return;

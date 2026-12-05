@@ -47,8 +47,7 @@ export async function runningMatch(roundDurationMs = 600000, overrides: Partial<
   const host = await connect(credentials);
   const otherCredentials = await joinMatch(credentials.matchCode);
   const other = await connect(otherCredentials);
-  await hostCommand(host, { type: "configure", mode: "test", parameters: { ...parameters, ...overrides, freshnessMs: 30000, roundDurationMs },
-    approved: false, deviceLimitations: "Synthetic worker tests" });
+  await hostCommand(host, { type: "configure", parameters: { ...parameters, ...overrides, freshnessMs: 30000, roundDurationMs } });
   host.send({ version: 1, type: "snapshot_request" });
   const snapshot = await host.next("snapshot");
   const ids: [string, string] = [snapshot.snapshot.roster[0].id, snapshot.snapshot.roster[1].id];

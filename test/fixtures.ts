@@ -1,6 +1,6 @@
 import { advanceEngine, createEngine } from "../src/worker/engine";
 import type { EngineState, EngineTransition } from "../src/worker/engine";
-import type { DomainCommand, Faction, MatchMode, Observation, RuleParameters } from "../src/shared/protocol";
+import type { DomainCommand, Faction, Observation, RuleParameters } from "../src/shared/protocol";
 
 export const parameters: RuleParameters = {
   entryRadiusM: 12, retentionRadiusM: 14, maxAccuracyM: 3,
@@ -19,20 +19,17 @@ export function fix(playerId: string, eastM: number, nowMs: number): Observation
   };
 }
 
-export function lobbyFixture(factions: Faction[], mode: MatchMode = "test"): EngineState {
+export function lobbyFixture(factions: Faction[]): EngineState {
   let state = createEngine({ id: "m1", hostId: "h1", createdAtMs: 0 });
-  state = command(state, 0, { type: "configure", mode, parameters, approved: mode === "normal",
-    deviceLimitations: "Synthetic tests only" }).state;
-  if (mode === "normal") state = command(state, 0, { type: "configure", mode, parameters, approved: true,
-    deviceLimitations: "Synthetic tests only" }).state;
+  state = command(state, 0, { type: "configure", parameters }).state;
   factions.forEach((faction, i) => {
     state = command(state, 0, { type: "join", playerId: `p${i + 1}`, faction, label: `Player ${i + 1}` }).state;
   });
   return state;
 }
 
-export function runningFixture(factions: Faction[], mode: MatchMode = "test"): EngineState {
-  const next = advanceEngine(lobbyFixture(factions, mode), {
+export function runningFixture(factions: Faction[]): EngineState {
+  const next = advanceEngine(lobbyFixture(factions), {
     nowMs: 0, actor: host, commands: [{ type: "start" }],
     observations: factions.map((_, i) => fix(`p${i + 1}`, i * 100, 0)),
   });

@@ -450,7 +450,7 @@ export function mountApp(root: HTMLElement): () => void {
           "Sharing will resume when connected and visible." : "Location sharing is off" : null;
       renderMatch(game, snapshot, {
         pause: () => sendCommand({ type: "pause" }),
-        beginResume: () => sendCommand({ type: "begin_resume" }), cancelResume: () => sendCommand({ type: "cancel_resume" }),
+        beginResume: () => sendCommand({ type: "begin_resume" }),
         end: () => sendCommand({ type: "end" }), configure: sendCommand,
         setFaction: (playerId, faction) => sendCommand({ type: "set_faction", playerId, faction }), leave,
       }, connectionStatus.state === "connected" && snapshotLive, Math.max(0, performance.now() - snapshotReceivedAt), {

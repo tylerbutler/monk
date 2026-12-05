@@ -261,7 +261,7 @@ export class MatchAuthority extends DurableObject<Env> {
   }
   private snapshotBody(actor: VerifiedActor): Extract<ServerBody, { type: "snapshot" }> {
     if (!this.record) throw new Error("Match record is unavailable.");
-    return { type: "snapshot", snapshot: this.view(actor), trial: this.trialFor(actor), startChecking: false,
+    return { type: "snapshot", snapshot: this.view(actor), trial: this.trialFor(actor),
       factionHistory: this.eventsFor(actor, this.record.events.filter(isFactionChange)) };
   }
   private async snapshot(socket: WebSocket, operation: ReplyOperation = none): Promise<void> {
@@ -281,7 +281,7 @@ export class MatchAuthority extends DurableObject<Env> {
       const privateEvents = this.eventsFor(actor, events);
       try {
         await this.send(socket, { type: "update", snapshot: this.view(actor, feedback), events: privateEvents,
-          outcome: socket === caller ? outcome : null, trial: this.trialFor(actor), startChecking: false },
+          outcome: socket === caller ? outcome : null, trial: this.trialFor(actor) },
           socket === caller ? operation : none);
       } catch { await this.failConnection(socket); }
     }
@@ -309,7 +309,7 @@ export class MatchAuthority extends DurableObject<Env> {
     this.record = { ...record, events: [...record.events, ...next.events] };
     this.engine = next.state;
     if (record.checkpoint.phase === "ended") { this.lastKnownPositions.clear(); this.reports.clear(); this.captureTimings.clear(); }
-    if (record.checkpoint.phase === "ended" || (record.checkpoint.phase === "paused" && !this.view({ id: "", host: false, playerId: null }).resumeChecking)) {
+    if (record.checkpoint.phase === "ended" || record.checkpoint.phase === "paused") {
       await this.endTrial();
     }
     this.scheduleTick();
@@ -333,9 +333,8 @@ export class MatchAuthority extends DurableObject<Env> {
   private async scheduleAlarm(): Promise<void> {
     if (!this.record) return;
     const phase = this.record.checkpoint.phase;
-    const recovering = phase === "running" || this.engine && snapshotFor(this.engine, null, Date.now()).resumeChecking;
     const deadlines = [this.record.expiresAtMs];
-    if (recovering) deadlines.push(Date.now() + 1000);
+    if (phase === "running") deadlines.push(Date.now() + 1000);
     for (const [socket, connection] of this.connections) {
       if (!connection.actor) deadlines.push(connection.authDeadlineMs);
       const state = this.protocols.get(socket);
@@ -350,8 +349,7 @@ export class MatchAuthority extends DurableObject<Env> {
   }
   private scheduleTick(): void {
     if (this.timer !== null || !this.engine) return;
-    const snapshot = snapshotFor(this.engine, null, Date.now());
-    if (snapshot.phase !== "running" && !snapshot.resumeChecking && !this.trial?.collecting) return;
+    if (this.engine.phase !== "running" && !this.trial?.collecting) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       this.ctx.waitUntil(this.serialize(async () => {
@@ -388,7 +386,7 @@ export class MatchAuthority extends DurableObject<Env> {
         const next = advanceEngine(createEngine({ id: code, hostId, createdAtMs: now }), {
           nowMs: now, actor: { id: hostId, host: true, playerId: null }, observations: [],
           commands: [
-            { type: "configure", mode: "test", parameters: gamePreset, approved: false, deviceLimitations: "" },
+            { type: "configure", parameters: gamePreset },
             { type: "join", playerId, label: input.data.label || "Player 1", faction: "rock" },
           ],
         });
@@ -519,16 +517,15 @@ export class MatchAuthority extends DurableObject<Env> {
       if (message.type === "host_command") {
         if (!actor.host) { await error("forbidden", "Only the host can send this command.", message.commandId); return; }
         const existing = this.record.outcomes.find(o => o.commandId === message.commandId);
-        if (existing) { await this.send(socket, { type: "update", snapshot: this.view(actor), events: [], outcome: existing, trial: this.trialFor(actor), startChecking: false }, operation); return; }
+        if (existing) { await this.send(socket, { type: "update", snapshot: this.view(actor), events: [], outcome: existing, trial: this.trialFor(actor) }, operation); return; }
         if (this.record.outcomes.length >= 10000 &&
           !(message.command.type === "end" && this.record.checkpoint.phase !== "ended")) {
           await error("command_limit", this.record.checkpoint.phase === "ended" ?
             "Command limit reached. This match has ended." : "Command limit reached. End this match.", message.commandId); return;
         }
-        const unsupported = message.command.type === "configure" &&
-          (message.command.mode !== "test" || message.command.parameters.freshnessMs !== locationInactivityMs);
+        const unsupported = message.command.type === "configure" && message.command.parameters.freshnessMs !== locationInactivityMs;
         const next: EngineTransition = unsupported
-          ? { state: this.engine, events: [], rejections: [{ reason: "Use multiplayer rules with a 30-second location inactivity limit." }] }
+          ? { state: this.engine, events: [], rejections: [{ reason: "Use a 30-second location inactivity limit." }] }
           : advanceEngine(this.engine, { nowMs: Date.now(), actor, commands: [message.command],
             observations: message.command.type === "start" || message.command.type === "begin_resume"
               ? [...this.lastKnownPositions].flatMap(([id, position]) => {
@@ -537,7 +534,7 @@ export class MatchAuthority extends DurableObject<Env> {
               }) : [] });
         const outcome = { commandId: message.commandId, accepted: !next.rejections.length, reason: next.rejections[0]?.reason ?? "Command accepted." };
         try { await this.accept(next, outcome); } catch { await error("storage_failed", "State was not saved. Retry the same command ID.", message.commandId); return; }
-        if (outcome.accepted && (message.command.type === "begin_resume" || message.command.type === "cancel_resume" ||
+        if (outcome.accepted && (message.command.type === "begin_resume" ||
           message.command.type === "pause" || message.command.type === "end" || message.command.type === "start")) {
           await this.endTrial();
         }
@@ -773,8 +770,7 @@ export class MatchAuthority extends DurableObject<Env> {
           try { await this.applyChannel(socket, unwrap(channels.expire(this.protocols.get(socket)!, Date.now()))); }
           catch { await this.failConnection(socket); }
         }
-        const snapshot = snapshotFor(this.engine, null, Date.now());
-        if (snapshot.phase === "running" || snapshot.resumeChecking) await this.tick();
+        if (this.engine.phase === "running") await this.tick();
       }
     }, true);
   }

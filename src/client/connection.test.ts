@@ -18,7 +18,7 @@ afterEach(() => {
 });
 function snapshot(streamId = "stream-a", streamSeq = 1): Extract<ServerMessage, { type: "snapshot" }> {
   return { version: 1, type: "snapshot", streamId, streamSeq,
-    snapshot: snapshotFor(lobbyFixture(["rock", "paper"]), null, 0), trial: null, startChecking: false };
+    snapshot: snapshotFor(lobbyFixture(["rock", "paper"]), null, 0), trial: null };
 }
 function setup(overrides: Partial<ConnectionHandlers> = {}, session: SavedSession = credentials) {
   const statuses: ConnectionStatus[] = [], messages: ServerMessage[] = [];
@@ -258,7 +258,7 @@ it("retries a timed-out trial probe but cancels renewal immediately on local tri
   advanceConnected(socket, 60000);
   expect(socket.applicationFrames().filter(m => m.type === "clock_probe")).toHaveLength(count);
 });
-it("keeps an authoritative ten-second start check connected until its outcome arrives", () => {
+it("keeps a slow start command connected until its outcome arrives", () => {
   const { connection, socket, statuses, handlers } = setup(); authorize(socket);
   socket.receive(snapshot("stream-a", 2));
   socket.receive({ version: 1, type: "clock_ready", streamId: "stream-a", streamSeq: 3,
@@ -268,13 +268,13 @@ it("keeps an authoritative ten-second start check connected until its outcome ar
     vi.advanceTimersByTime(1000);
     const current = snapshot("stream-a", seq);
     if (current.type !== "snapshot") throw new Error("Invalid test snapshot");
-    socket.receive({ ...current, startChecking: true });
+    socket.receive(current);
   }
   expect(statuses.filter(s => s.state === "failed")).toHaveLength(0);
   expect(handlers.onCommandUnconfirmed).not.toHaveBeenCalled();
   socket.receive({ version: 1, type: "update", streamId: "stream-a", streamSeq: 14,
-    snapshot: snapshotFor(lobbyFixture(["rock", "paper"]), null, 0), trial: null, startChecking: false, events: [],
-    outcome: { commandId: "slow-start", accepted: false, reason: "Freshness check timed out." } });
+    snapshot: snapshotFor(lobbyFixture(["rock", "paper"]), null, 0), trial: null, events: [],
+    outcome: { commandId: "slow-start", accepted: false, reason: "Join at least two players before starting." } });
   const count = socket.applicationFrames().filter(f => f.type === "host_command").length;
   vi.advanceTimersByTime(15000);
   expect(socket.applicationFrames().filter(f => f.type === "host_command")).toHaveLength(count);

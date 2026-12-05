@@ -47,7 +47,7 @@ it("creates a room with the host already playing and automatic game defaults", a
   client.send({ version: 1, type: "snapshot_request" });
   const { snapshot } = await client.next("snapshot");
   expect(snapshot).toMatchObject({
-    phase: "lobby", mode: "test", canHost: true, approved: false, ownFaction: "rock",
+    phase: "lobby", canHost: true, ownFaction: "rock",
     roster: [{ label: "Player 1" }],
     parameters: { entryRadiusM: 30, retentionRadiusM: 40, maxAccuracyM: 15,
       freshnessMs: 30000, dwellMs: 30000, graceMs: 3000, roundDurationMs: 600000 },
@@ -65,7 +65,7 @@ it("starts from automatic room settings after the invited player joins", async (
   expect(snapshot.roster.map(player => player.label)).toEqual(["Player 1", "Test player"]);
   host.messages.length = 0;
   const started = await hostCommand(host, { type: "start" }, "direct-start");
-  expect(started).toMatchObject({ startChecking: false, outcome: { accepted: true },
+  expect(started).toMatchObject({ outcome: { accepted: true },
     snapshot: { phase: "running", roster: [{ active: false }, { active: false }] } });
 });
 
@@ -81,8 +81,8 @@ it("lets players join running and paused rooms and resumes without observations"
   await joinMatch(credentials.matchCode);
   vi.spyOn(Date, "now").mockReturnValue(Date.now());
   const resumed = await hostCommand(host, { type: "begin_resume" });
-  expect(resumed).toMatchObject({ startChecking: false, outcome: { accepted: true }, snapshot: {
-    phase: "running", remainingMs: paused.snapshot.remainingMs, resumeChecking: false, outgoing: null,
+  expect(resumed).toMatchObject({ outcome: { accepted: true }, snapshot: {
+    phase: "running", remainingMs: paused.snapshot.remainingMs, outgoing: null,
   } });
   expect(resumed.snapshot.roster).toHaveLength(4);
 });
@@ -112,17 +112,14 @@ it("serializes concurrent joins at the room limit and balances factions", async 
   expect(["rock", "paper", "scissors"].map(f => roster.filter(p => p.faction === f).length).sort()).toEqual([33, 33, 34]);
 });
 
-it("rejects legacy mode and configurable inactivity with retryable command outcomes", async () => {
+it("rejects configurable inactivity with a retryable command outcome", async () => {
   const host = await connect(await createMatch());
-  for (const [mode, freshnessMs] of [["normal", 30000], ["test", 5000]] as const) {
-    const commandId = crypto.randomUUID();
-    const rejected = await hostCommand(host, { type: "configure", mode,
-      parameters: { ...parameters, freshnessMs }, approved: true, deviceLimitations: "" }, commandId);
-    expect(rejected.outcome?.accepted).toBe(false);
-    const duplicate = await hostCommand(host, { type: "end" }, commandId);
-    expect(duplicate.outcome).toEqual(rejected.outcome);
-    expect(duplicate.snapshot.phase).toBe("lobby");
-  }
+  const commandId = crypto.randomUUID();
+  const rejected = await hostCommand(host, { type: "configure", parameters: { ...parameters, freshnessMs: 5000 } }, commandId);
+  expect(rejected.outcome).toMatchObject({ accepted: false, reason: "Use a 30-second location inactivity limit." });
+  const duplicate = await hostCommand(host, { type: "end" }, commandId);
+  expect(duplicate.outcome).toEqual(rejected.outcome);
+  expect(duplicate.snapshot.phase).toBe("lobby");
 });
 
 it("sends player-relative radar updates without retaining positions", async () => {
@@ -254,8 +251,7 @@ it("passes the host role to the earliest connected player when the host leaves",
   await expect(joinMatch(credentials.matchCode, credentials.hostToken)).rejects.toThrow();
   await new Promise<void>(resolve => { later.socket.addEventListener("close", () => resolve(), { once: true }); later.socket.close(); });
   const reconnected = await connect(laterCredentials);
-  const configured = await hostCommand(reconnected, { type: "configure", mode: "test",
-    parameters: { ...parameters, freshnessMs: 30000 }, approved: false, deviceLimitations: "Synthetic worker tests" });
+  const configured = await hostCommand(reconnected, { type: "configure", parameters: { ...parameters, freshnessMs: 30000 } });
   expect(configured.outcome?.accepted).toBe(true);
   expect(configured.snapshot.canHost).toBe(true);
 });
@@ -573,8 +569,7 @@ it("calculates room-wide feedback once for all recipients of a broadcast", async
     return { calls: () => summarize.mock.calls.length, restore: () => Reflect.set(instance, "feedbackSummary", original) };
   });
   try {
-    const result = await hostCommand(clients[0], { type: "configure", mode: "test",
-      parameters: { ...parameters, freshnessMs: 30000 }, approved: false, deviceLimitations: "" });
+    const result = await hostCommand(clients[0], { type: "configure", parameters: { ...parameters, freshnessMs: 30000 } });
     const updates = await Promise.all(clients.slice(1).map(client => client.next("update")));
     expect(counter.calls()).toBe(1);
     expect(updates.map(update => update.snapshot.feedback)).toEqual([result.snapshot.feedback, result.snapshot.feedback]);

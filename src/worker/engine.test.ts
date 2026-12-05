@@ -1,15 +1,7 @@
 import { expect, it } from "vitest";
-import { advanceEngine, awardFrameFor, checkpointEngine, createEngine, distanceBetween, isSuperior, restoreEngine, snapshotFor, suspendEngine } from "./engine";
-import { command, fix, host, lobbyFixture, parameters, pulse, runningFixture } from "../../test/fixtures";
+import { advanceEngine, awardFrameFor, checkpointEngine, createEngine, distanceBetween, restoreEngine, snapshotFor, suspendEngine } from "./engine";
+import { command, fix, lobbyFixture, parameters, pulse, runningFixture } from "../../test/fixtures";
 import { gamePreset } from "../shared/protocol";
-
-it("calls Gleam faction rules", () => {
-  expect(isSuperior("rock", "scissors")).toBe(true);
-  expect(isSuperior("rock", "paper")).toBe(false);
-  expect(isSuperior("paper", "rock")).toBe(true);
-  expect(isSuperior("scissors", "paper")).toBe(true);
-  expect(isSuperior("rock", "rock")).toBe(false);
-});
 
 it("starts with two joined players without observations", () => {
   const started = command(lobbyFixture(["rock", "paper"]), 0, { type: "start" });
@@ -34,7 +26,7 @@ it("resumes directly without GPS and does not restore old influence", () => {
   const resumed = command(paused, 10000, { type: "begin_resume" });
   expect(resumed.rejections).toEqual([]);
   expect(snapshotFor(resumed.state, "p1", 10000)).toMatchObject({
-    phase: "running", remainingMs: 599500, resumeChecking: false, outgoing: null, incoming: [],
+    phase: "running", remainingMs: 599500, outgoing: null, incoming: [],
   });
 });
 
@@ -103,7 +95,7 @@ it("shows waiting radar in lobby and paused phases, but not ended rooms", () => 
   expect(snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0).radar?.reference).toBeNull();
   expect(snapshotFor(command(fresh, 100, { type: "pause" }).state, "p1", 100).radar?.reference).toBeNull();
   expect(snapshotFor(command(fresh, 100, { type: "end" }).state, "p1", 100).radar).toBeNull();
-  expect(snapshotFor(runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal"), "p1", 0).radar?.reference?.playerId).toBe("p1");
+  expect(snapshotFor(runningFixture(["rock", "paper"]), "p1", 0).radar?.reference?.playerId).toBe("p1");
   expect(snapshotFor(restoreEngine(checkpointEngine(fresh, 100), 200), "p1", 200).radar?.reference).toBeNull();
 });
 
@@ -135,7 +127,7 @@ it("requires continuous dwell", () => {
 
 it("requires thirty seconds of continuous influence with the game defaults", () => {
   let state = command(lobbyFixture(["rock", "scissors"]), 0,
-    { type: "configure", mode: "test", parameters: gamePreset, approved: false, deviceLimitations: "" },
+    { type: "configure", parameters: gamePreset },
     { type: "start" }).state;
   for (let now = 0; now < 30000; now += 1000) {
     const next = pulse(state, now, [0, 4]);
@@ -152,7 +144,7 @@ it("requires thirty seconds of continuous influence with the game defaults", () 
 
 function productionRound() {
   return command(lobbyFixture(["rock", "scissors"]), 0,
-    { type: "configure", mode: "test", parameters: gamePreset, approved: false, deviceLimitations: "" },
+    { type: "configure", parameters: gamePreset },
     { type: "start" }).state;
 }
 
@@ -329,36 +321,18 @@ it("replays deterministically and checkpoints without coordinates or dwell", () 
   expect(JSON.stringify(replay().checkpoint)).not.toMatch(/latitude|longitude|capturedAtMs|dwellStart/);
 });
 
-it("normal_requires_six_balanced_players", () => {
-  const next = advanceEngine(lobbyFixture(["rock", "paper"], "normal"), {
-    nowMs: 0, actor: host, commands: [{ type: "start" }], observations: [fix("p1", 0, 0), fix("p2", 4, 0)],
-  });
-  expect(next.rejections).toHaveLength(1);
-  expect(snapshotFor(next.state, "p1", 0).phase).toBe("lobby");
-  expect(snapshotFor(runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal"), "p1", 0).phase).toBe("running");
-});
-
-it("test_accepts_two_and_incomplete_factions and test_extinction_continues", () => {
-  expect(snapshotFor(runningFixture(["rock", "rock"]), "p1", 0).mode).toBe("test");
+it("starts with two players of one faction and continues after a faction is gone", () => {
+  expect(snapshotFor(runningFixture(["rock", "rock"]), "p1", 0).phase).toBe("running");
   let state = runningFixture(["rock", "scissors"]);
   for (const now of [0, 1000, 2000, 3000]) state = pulse(state, now, [0, 4]).state;
   expect(snapshotFor(state, "p1", 3000).phase).toBe("running");
 });
 
-it("normal_extinction_ends", () => {
-  let state = runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal");
-  for (const now of [0, 1000, 2000, 3000]) state = pulse(state, now, [0, 30, 100, 130, 4, 34]).state;
-  expect(snapshotFor(state, "p1", 3000).phase).toBe("ended");
-});
-
-it("manual_change_requires_host and manual_change_rejected_in_normal_round", () => {
+it("manual_change_requires_host", () => {
   const denied = advanceEngine(runningFixture(["rock", "paper"]), {
     nowMs: 0, actor: { id: "p1", host: false, playerId: "p1" }, commands: [{ type: "set_faction", playerId: "p2", faction: "rock" }], observations: [],
   });
   expect(denied.rejections).toHaveLength(1);
-  const normal = command(runningFixture(["rock", "rock", "paper", "paper", "scissors", "scissors"], "normal"),
-    0, { type: "set_faction", playerId: "p2", faction: "paper" });
-  expect(normal.rejections).toHaveLength(1);
 });
 
 it("manual changes clear both attack roles, apply grace, and emit no conversion", () => {
@@ -377,8 +351,7 @@ it("freezes settings, round time and grace while paused and recovers running as 
   let state = command(runningFixture(["rock", "paper"]), 0, { type: "set_faction", playerId: "p1", faction: "scissors" }).state;
   state = command(state, 500, { type: "pause" }).state;
   const paused = snapshotFor(state, "p1", 500);
-  expect(command(state, 10000, { type: "configure", mode: "normal", parameters, approved: true,
-    deviceLimitations: "Tests" }).rejections).toHaveLength(1);
+  expect(command(state, 10000, { type: "configure", parameters }).rejections).toHaveLength(1);
   state = command(state, 10000).state;
   expect(snapshotFor(state, "p1", 10000).remainingMs).toBe(paused.remainingMs);
   expect(snapshotFor(state, "p1", 10000).graceMs).toBe(paused.graceMs);
@@ -390,12 +363,6 @@ it("calculates horizontal haversine distance", () => {
   expect(distanceBetween(fix("p1", 0, 0), fix("p2", 100, 0))).toBeCloseTo(100, 7);
 });
 
-it("resets parameter approval when settings change, even when approval is supplied", () => {
-  const state = lobbyFixture(["rock", "paper"], "normal");
-  const changed = command(state, 0, { type: "configure", mode: "normal",
-    parameters: { ...parameters, entryRadiusM: 11 }, approved: true, deviceLimitations: "Measured pair" });
-  expect(snapshotFor(changed.state, "p1", 0).approved).toBe(false);
-});
 it("excludes stale, uncertain and suspended nearby players", () => {
   let state = pulse(runningFixture(["rock", "paper", "scissors"]), 0, [0, 4, 6]).state;
   expect(snapshotFor(state, "p1", 0).nearby).toEqual({ rock: 0, paper: 1, scissors: 1 });
@@ -405,9 +372,8 @@ it("excludes stale, uncertain and suspended nearby players", () => {
   expect(snapshotFor(next.state, "p1", 500).nearby).toEqual({ rock: 0, paper: 0, scissors: 0 });
 });
 
-it("creates a lobby in testing mode", () => {
+it("creates a lobby", () => {
   const state = createEngine({ id: "m1", hostId: "h1", createdAtMs: 0 });
   expect(state.id).toBe("m1");
   expect(state.phase).toBe("lobby");
-  expect(state.mode).toBe("test");
 });

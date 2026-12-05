@@ -11,7 +11,7 @@ import type { EngineEvent, RoundResults, ServerMessage, TrialSample, TrialStatus
 import { TestSocket, joinReply } from "../../test/phoenix-socket";
 
 const actions: MatchActions = {
-  pause: vi.fn(), beginResume: vi.fn(), cancelResume: vi.fn(), end: vi.fn(),
+  pause: vi.fn(), beginResume: vi.fn(), end: vi.fn(),
   configure: vi.fn(), setFaction: vi.fn(), leave: vi.fn(),
 };
 // jsdom has no canvas. As in a slow browser, the invitation QR image stays in preparation.
@@ -518,10 +518,10 @@ function browserApp(snapshot: ReturnType<typeof snapshotFor>) {
   function authenticate(current: Socket, streamId = "app-stream") {
     current.open();
     current.reply(current.decoded().findLast(frame => frame[3] === "phx_join")!, joinReply({
-      version: 1, type: "snapshot", streamId, streamSeq: 1, snapshot, trial: null, startChecking: false,
+      version: 1, type: "snapshot", streamId, streamSeq: 1, snapshot, trial: null,
     }));
     for (const streamSeq of [2, 3, 4]) current.receive({ version: 1, type: "snapshot", streamId, streamSeq,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
   }
   const current = socket!;
   authenticate(current);
@@ -675,7 +675,7 @@ for (const phase of ["running", "paused"] as const) {
     const app = trophyApp({ ...running, phase });
     try {
       app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-        snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+        snapshot: ended, events: [], outcome: null, trial: null });
       expect(app.root.querySelector<HTMLDialogElement>("#award-ceremony")?.open).toBe(true);
       expect(document.activeElement?.getAttribute("data-action")).toBe("skip-awards");
       vi.advanceTimersByTime(1500); flushSync();
@@ -686,7 +686,7 @@ for (const phase of ["running", "paused"] as const) {
       expect(announcement).toContain("Player 1");
       expect(announcement).toContain("4 conversions made.");
       app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 6,
-        snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+        snapshot: ended, events: [], outcome: null, trial: null });
       syncAwardDialog(app.root);
       expect(app.root.querySelector<HTMLElement>("[data-award]")?.style.getPropertyValue("--award-age")).toBe(age);
       expect(app.root.querySelector(".award-live-status")?.textContent).toBe(announcement);
@@ -716,7 +716,7 @@ it.each([
   const app = trophyApp(running);
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: ended, events: [], outcome: null, trial: null });
     expect(app.root.querySelector("#award-ceremony")).not.toBeNull();
     if (paused) {
       vi.advanceTimersByTime(1500); flushSync();
@@ -725,7 +725,7 @@ it.each([
       expect(app.root.querySelector('[data-action="pause-awards"]')?.getAttribute("aria-pressed")).toBe("true");
     }
     if (cause === "snapshot") app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot: ended, trial: null, startChecking: false });
+      snapshot: ended, trial: null });
     if (cause === "disconnect") app.socket.dispatchEvent(new Event("error"));
     if (cause === "hidden") {
       Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
@@ -744,7 +744,7 @@ it("holds an award for six seconds before finishing and focusing results", async
   const app = trophyApp(running);
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: ended, events: [], outcome: null, trial: null });
     vi.advanceTimersByTime(6499); flushSync();
     expect(app.root.querySelector("#award-ceremony")).not.toBeNull();
     vi.advanceTimersByTime(1); flushSync(); await tick();
@@ -759,7 +759,7 @@ it.each(["stage", "control", "keyboard"] as const)("pauses awards from the %s an
   const app = trophyApp(running);
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: ended, events: [], outcome: null, trial: null });
     vi.advanceTimersByTime(950); flushSync();
     const selector = target === "control" ? '[data-action="pause-awards"]' : '[data-action="toggle-award-playback"]';
     const toggle = app.root.querySelector<HTMLElement>(selector);
@@ -774,7 +774,7 @@ it.each(["stage", "control", "keyboard"] as const)("pauses awards from the %s an
     expect(app.root.textContent).toContain("Paused. Tap to resume");
     vi.advanceTimersByTime(15000); flushSync();
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 6,
-      snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: ended, events: [], outcome: null, trial: null });
     syncAwardDialog(app.root);
     expect(app.root.querySelector<HTMLElement>("[data-award]")?.style.getPropertyValue("--award-age")).toBe(age);
     expect(app.root.querySelector(selector)?.getAttribute("aria-pressed")).toBe("true");
@@ -797,7 +797,7 @@ it("can skip a paused ceremony and cancels its timers", async () => {
   const app = trophyApp(running);
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot: ended, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: ended, events: [], outcome: null, trial: null });
     vi.advanceTimersByTime(1500); flushSync();
     const pause = app.root.querySelector<HTMLButtonElement>('[data-action="pause-awards"]');
     expect(pause).not.toBeNull();
@@ -822,7 +822,7 @@ it("keeps every later award at full duration after repeated pauses", async () =>
   const toggle = () => { app.root.querySelector<HTMLButtonElement>('[data-action="pause-awards"]')?.click(); flushSync(); };
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot, events: [], outcome: null, trial: null });
     vi.advanceTimersByTime(1500); flushSync();
     toggle();
     vi.advanceTimersByTime(5000); flushSync();
@@ -850,7 +850,7 @@ it.each(["complete", "partial"] as const)("does not autoplay empty %s awards or 
   const app = trophyApp(running);
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot: { ...ended, roundResults }, events: [], outcome: null, trial: null, startChecking: false });
+      snapshot: { ...ended, roundResults }, events: [], outcome: null, trial: null });
     expect(app.root.querySelector("#award-ceremony")).toBeNull();
     if (coverage === "partial") {
       expect(app.root.textContent).toContain("Round statistics are incomplete.");
@@ -891,11 +891,11 @@ it("waits for a confirmed conversion before showing the faction takeover and cou
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
       snapshot: { ...snapshotFor(initial, "p2", 0), incoming: [{ attackerId: "p1", targetId: "p2", progress: 1 }] },
-      trial: null, startChecking: false });
+      trial: null });
     expect(app.root.querySelector(".conversion-takeover")).toBeNull();
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 6,
       snapshot: snapshotFor(confirmed.state, "p2", 3000), events: confirmed.events,
-      trial: null, startChecking: false, outcome: null });
+      trial: null, outcome: null });
     const takeover = app.root.querySelector(".conversion-takeover");
     expect(takeover?.getAttribute("data-faction")).toBe("rock");
     expect(takeover?.textContent).toContain("You are now");
@@ -919,7 +919,7 @@ it("keeps outgoing success on the radar and does not replay it on a later snapsh
   try {
     const snapshot = snapshotFor(confirmed.state, "p1", 3000);
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, events: confirmed.events, trial: null, startChecking: false, outcome: null });
+      snapshot, events: confirmed.events, trial: null, outcome: null });
     expect(app.root.querySelector(".conversion-takeover")).toBeNull();
     expect(app.root.querySelector(".radar-conversion-signal")).not.toBeNull();
     expect(app.root.querySelector(".radar-conversion-stamp")?.getAttribute("data-faction")).toBe("rock");
@@ -928,12 +928,12 @@ it("keeps outgoing success on the radar and does not replay it on a later snapsh
     expect(app.root.querySelector(".radar-failure")).toBeNull();
     const stamp = app.root.querySelector(".radar-conversion-stamp");
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector(".radar-conversion-stamp")).toBe(stamp);
     vi.advanceTimersByTime(4500); flushSync();
     expect(app.root.querySelector(".radar-conversion-stamp")).toBeNull();
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 7,
-      snapshot, events: confirmed.events, trial: null, startChecking: false, outcome: null });
+      snapshot, events: confirmed.events, trial: null, outcome: null });
     expect(app.root.querySelector(".radar-conversion-stamp")).toBeNull();
   } finally { app.cleanup(); vi.useRealTimers(); }
 });
@@ -946,7 +946,7 @@ it.each(["p1", "p2"])("cracks the target ring when %s observes a stopped convers
   try {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
       snapshot: snapshotFor(stopped.state, viewer, 500), events: stopped.events,
-      trial: null, startChecking: false, outcome: null });
+      trial: null, outcome: null });
     const failure = app.root.querySelector(".radar-failure");
     expect(failure?.getAttribute("data-player-id")).toBe("p2");
     expect(failure?.querySelector("circle")?.getAttribute("stroke-dasharray")).toBe("3 3");
@@ -977,7 +977,7 @@ it("cancels the takeover when hidden and does not replay saved conversions on re
   try {
     const snapshot = snapshotFor(confirmed.state, "p2", 3000);
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, events: confirmed.events, trial: null, startChecking: false, outcome: null });
+      snapshot, events: confirmed.events, trial: null, outcome: null });
     expect(app.root.querySelector(".conversion-takeover")).not.toBeNull();
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -985,7 +985,7 @@ it("cancels the takeover when hidden and does not replay saved conversions on re
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, factionHistory: confirmed.events, trial: null, startChecking: false });
+      snapshot, factionHistory: confirmed.events, trial: null });
     expect(app.root.querySelector(".conversion-takeover")).toBeNull();
   } finally {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
@@ -1001,7 +1001,7 @@ it("shows and acknowledges both confirmed results during simultaneous conversion
     const confirmed = pulse(state, 3000, [0, 4, 8]);
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
       snapshot: snapshotFor(confirmed.state, "p1", 3000), events: confirmed.events,
-      trial: null, startChecking: false, outcome: null });
+      trial: null, outcome: null });
     expect(app.root.querySelector(".conversion-takeover")?.textContent).toContain("Player 2 joined Rock");
     while (app.raf.length) app.raf.shift()?.(16);
     const acknowledged = app.frames.map(frame => JSON.parse(frame))
@@ -1018,7 +1018,7 @@ it("waits for the reveal copy to become visible before acknowledging conversion 
   try {
     const snapshot = snapshotFor(confirmed.state, "p2", 3000);
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, events: confirmed.events, trial: null, startChecking: false, outcome: null });
+      snapshot, events: confirmed.events, trial: null, outcome: null });
     const copy = app.root.querySelector<HTMLElement>(".conversion-reveal-copy");
     if (!copy) throw new Error("Missing confirmed faction reveal");
     copy.style.opacity = "0";
@@ -1026,7 +1026,7 @@ it("waits for the reveal copy to become visible before acknowledging conversion 
     expect(app.frames.map(frame => JSON.parse(frame)).filter(frame => frame.type === "feedback_seen")).toHaveLength(0);
     copy.style.opacity = "1";
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     while (app.raf.length) app.raf.shift()?.(32);
     expect(app.frames.map(frame => JSON.parse(frame)).filter(frame => frame.type === "feedback_seen")).toHaveLength(1);
   } finally { app.cleanup(); }
@@ -1040,7 +1040,7 @@ it("keeps game-message badges tied to the recorded faction rather than the curre
     const event: EngineEvent = { type: "conversion", attackerId: "p1", targetId: "p2", faction: "rock",
       reason: null, hostId: null, oldFaction: null, eventSeq: 99, atMs: 0 };
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [event], outcome: null });
+      snapshot, trial: null, events: [event], outcome: null });
     for (const selector of [".conversion-notice p", "#match-feedback p"]) {
       const message = app.root.querySelector(selector);
       expect(message?.textContent).toBe("You converted Player 2 to Rock.");
@@ -1058,7 +1058,7 @@ it("restores faction history without replaying alerts and keeps changes out of t
       attackerLabel: "Player 1", targetLabel: "Former player", oldFaction: "scissors",
       reason: null, hostId: null, eventSeq: 10, atMs: 1000 };
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, factionHistory: [event] });
+      snapshot, trial: null, factionHistory: [event] });
     expect(app.root.querySelector("#faction-history")?.textContent).toContain("You converted Former player to Rock.");
     expect(app.root.querySelector("#faction-history time")?.getAttribute("datetime")).toBe("1970-01-01T00:00:01.000Z");
     expect(app.root.querySelector(".conversion-notice")).toBeNull();
@@ -1069,14 +1069,14 @@ it("restores faction history without replaying alerts and keeps changes out of t
     const noise: EngineEvent[] = Array.from({ length: 8 }, (_, index) => ({ ...event, type: "lifecycle",
       faction: null, attackerId: null, targetId: null, eventSeq: 11 + index, reason: "Round running." }));
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false, events: noise, outcome: null });
+      snapshot, trial: null, events: noise, outcome: null });
     expect(app.root.querySelectorAll("#faction-history li")).toHaveLength(1);
     expect(app.root.querySelector("#faction-history ol")).toBe(historyList);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 7,
-      snapshot, trial: null, startChecking: false, factionHistory: [event] });
+      snapshot, trial: null, factionHistory: [event] });
     expect(app.root.querySelectorAll("#faction-history li")).toHaveLength(1);
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 8,
-      snapshot, trial: null, startChecking: false, events: [event, { ...event, eventSeq: 20 }], outcome: null });
+      snapshot, trial: null, events: [event, { ...event, eventSeq: 20 }], outcome: null });
     expect(app.root.querySelectorAll("#faction-history li")).toHaveLength(2);
     expect(app.root.querySelector("#faction-history ol")).toBe(historyList);
     expect(historyList.lastElementChild).toBe(savedItem);
@@ -1120,7 +1120,7 @@ it("keeps the HUD and its open player details stable through age and authority u
     expect(details.open).toBe(true);
     expect(document.activeElement).toBe(toggle);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector("[data-radar]")).toBe(radar);
     expect(app.root.querySelector("#radar-details")).toBe(details);
     expect(details.open).toBe(true);
@@ -1141,13 +1141,13 @@ it("closes setup help on entering gameplay and then retains the player's choice"
   try {
     expect(app.root.querySelector<HTMLDetailsElement>("#safe-play")?.open).toBe(true);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: running, trial: null, startChecking: false });
+      snapshot: running, trial: null });
     const help = app.root.querySelector<HTMLDetailsElement>("#safe-play");
     expect(help?.open).toBe(false);
     if (!help) throw new Error("Help is missing");
     help.open = true;
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot: running, trial: null, startChecking: false });
+      snapshot: running, trial: null });
     expect(app.root.querySelector<HTMLDetailsElement>("#safe-play")?.open).toBe(true);
   } finally { app.cleanup(); }
 });
@@ -1348,7 +1348,7 @@ it("retains heading and compass-button focus through age and snapshot updates", 
     expect(app.root.querySelector('[data-action="compass"]')).toBe(button);
     expect(document.activeElement).toBe(button);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: app.snapshot, trial: null, startChecking: false });
+      snapshot: app.snapshot, trial: null });
     expect(app.rotation()).toBe(-90);
     expect(document.activeElement?.id).toBe("action-compass");
   } finally { app.cleanup(); vi.useRealTimers(); }
@@ -1398,7 +1398,7 @@ it("expires influence at thirty seconds locally while retaining the radar", () =
     expect(app.root.querySelector("progress")).toBeNull();
     expect(app.root.textContent).toMatch(/last-known/i);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: snapshotFor(pulse(state, 1500, [0, 4]).state, "p1", 1500), trial: null, startChecking: false });
+      snapshot: snapshotFor(pulse(state, 1500, [0, 4]).state, "p1", 1500), trial: null });
     expect(app.root.querySelector("[data-radar-player]")).not.toBeNull();
   } finally { app.cleanup(); vi.useRealTimers(); }
 });
@@ -1412,7 +1412,7 @@ it("keeps retained markers without influence when an update arrives while hidden
     document.dispatchEvent(new Event("visibilitychange"));
     expect(app.root.querySelector("[data-radar-player]")).not.toBeNull();
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector("[data-radar-player]")).not.toBeNull();
     expect(app.root.querySelector("progress")).toBeNull();
   } finally {
@@ -1472,7 +1472,7 @@ it("keeps the invitation QR stable through authority updates and removes it when
     const qr = app.root.querySelector("#invite-qr svg");
     expect(qr).not.toBeNull();
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector("#invite-qr svg")).toBe(qr);
     app.root.querySelector<HTMLButtonElement>('[data-action="leave"]')?.click();
     await vi.waitFor(() => expect(app.root.querySelector("#invite-qr")).toBeNull());
@@ -1631,7 +1631,7 @@ it("keeps visible conversion feedback without audio/haptics and acknowledges onl
     const event: EngineEvent = { type: "conversion", attackerId: "p1", targetId: "p2", faction: "rock",
       reason: null, hostId: null, oldFaction: null, eventSeq: 99, atMs: Date.now() };
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [event], outcome: null });
+      snapshot, trial: null, events: [event], outcome: null });
     expect(app.root.textContent).toContain("converted");
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(0);
     app.raf.shift()?.(0);
@@ -1639,7 +1639,7 @@ it("keeps visible conversion feedback without audio/haptics and acknowledges onl
     app.raf.shift()?.(16);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(0);
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-    app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6, snapshot, trial: null, startChecking: false });
+    app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6, snapshot, trial: null });
     app.raf.shift()?.(32); app.raf.shift()?.(48);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(1);
   } finally { app.cleanup(); }
@@ -1663,7 +1663,7 @@ it("reconnects unresolved host changes with their original ID and releases contr
     const resent = app.frames.slice(before).map(f => JSON.parse(f)).find(m => m.type === "host_command");
     expect(resent).toEqual(original);
     replacement.receive({ version: 1, type: "update", streamId: "reconnected-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [],
+      snapshot, trial: null, events: [],
       outcome: { commandId: original.commandId, accepted: true, reason: "Original change accepted." } });
     expect(app.root.querySelector<HTMLSelectElement>('[data-action="set-faction"]')?.disabled).toBe(false);
   } finally { app.cleanup(); vi.useRealTimers(); }
@@ -1699,7 +1699,7 @@ it("late old-connection replies do not unlock faction controls", () => {
     const replacement = app.sockets.at(-1)!;
     app.authenticate(replacement, "new-stream");
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [],
+      snapshot, trial: null, events: [],
       outcome: { commandId: original.commandId, accepted: true, reason: "Late" } });
     expect(app.root.querySelector<HTMLSelectElement>('[data-action="set-faction"]')?.disabled).toBe(true);
   } finally { app.cleanup(); vi.useRealTimers(); }
@@ -1719,7 +1719,7 @@ it("hidden recovery does not restart collection or replay awards", () => {
     replacement.open();
     replacement.reply(replacement.decoded().findLast(frame => frame[3] === "phx_join")!, joinReply({
       version: 1, type: "snapshot", streamId: "recovered", streamSeq: 1,
-      snapshot: ended, trial: null, startChecking: false,
+      snapshot: ended, trial: null,
     }));
     browser.fix();
     expect(replacement.positionFrames()).toHaveLength(0);
@@ -1736,7 +1736,7 @@ it("restores the authoritative faction after rejection so the host can retry it"
     select.value = "paper"; select.dispatchEvent(new Event("change", { bubbles: true }));
     const sent = app.frames.map(frame => JSON.parse(frame)).find(frame => frame.type === "host_command");
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [],
+      snapshot, trial: null, events: [],
       outcome: { commandId: sent.commandId, accepted: false, reason: "Faction change was rejected." } });
     expect(select.disabled).toBe(false);
     expect(select.value).toBe("rock");
@@ -1756,7 +1756,7 @@ it("preserves grouped measurements between reference blocks and requires explici
   let seq = 4;
   function update(trial: TrialStatus | null) {
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: ++seq,
-      snapshot, trial, startChecking: false, events: [], outcome: null });
+      snapshot, trial, events: [], outcome: null });
   }
   function field(id: string, value: string) {
     const input = app.root.querySelector<HTMLInputElement>(`#${id}`);
@@ -1805,14 +1805,14 @@ it("does not acknowledge off-screen conversion text and waits for an on-screen c
     const event: EngineEvent = { type: "conversion", attackerId: "p1", targetId: "p2", faction: "rock",
       reason: null, hostId: null, oldFaction: null, eventSeq: 99, atMs: Date.now() };
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [event], outcome: null });
+      snapshot, trial: null, events: [event], outcome: null });
     app.raf.shift()?.(0); app.raf.shift()?.(16);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(0);
     bounds.mockImplementation(function (this: HTMLElement) {
       return new DOMRect(16, this.closest(".conversion-notice") ? 20 : 2000, 300, 60);
     });
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector(".conversion-notice")?.textContent).toContain("converted");
     app.raf.shift()?.(32); app.raf.shift()?.(48);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(1);
@@ -1830,20 +1830,19 @@ it("does not acknowledge conversion text clipped by its notification container",
     const event: EngineEvent = { type: "conversion", attackerId: "p1", targetId: "p2", faction: "rock",
       reason: null, hostId: null, oldFaction: null, eventSeq: 99, atMs: Date.now() };
     app.socket.receive({ version: 1, type: "update", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false, events: [event], outcome: null });
+      snapshot, trial: null, events: [event], outcome: null });
     app.raf.shift()?.(0); app.raf.shift()?.(16);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(0);
     bounds.mockReturnValue(new DOMRect(16, 20, 300, 60));
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     app.raf.shift()?.(32); app.raf.shift()?.(48);
     expect(app.frames.filter(f => JSON.parse(f).type === "feedback_seen")).toHaveLength(1);
   } finally { app.cleanup(); }
 });
 
-it("saves ordinary defaults without a mode, approval, or inactivity field", () => {
-  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true,
-    parameters: null, approved: false, deviceLimitations: "" };
+it("saves ordinary defaults without an inactivity field", () => {
+  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true, parameters: null };
   const app = browserApp(snapshot);
   try {
     const form = app.root.querySelector<HTMLFormElement>(".configuration");
@@ -1854,13 +1853,11 @@ it("saves ordinary defaults without a mode, approval, or inactivity field", () =
     expect(form.reportValidity()).toBe(true);
     form.requestSubmit();
     const configured = app.frames.map(f => JSON.parse(f)).find(m => m.type === "host_command" && m.command.type === "configure");
-    expect(configured?.command).toMatchObject({
-      type: "configure", mode: "test", approved: false,
+    expect(configured?.command).toEqual({
+      type: "configure",
       parameters: { entryRadiusM: 30, retentionRadiusM: 40, maxAccuracyM: 15,
         freshnessMs: 30000, dwellMs: 30000, graceMs: 3000, roundDurationMs: 600000 },
     });
-    expect(configured.command).not.toHaveProperty("playArea");
-    expect(configured.command.deviceLimitations).toBe("");
     expect(app.root.querySelector("#freshnessMs")).toBeNull();
     expect(app.root.querySelector('[data-action="approve"]')).toBeNull();
   } finally { app.cleanup(); }
@@ -1939,7 +1936,7 @@ it("keeps open disclosures and draft settings across authority updates", () => {
     if (!entry) throw new Error("Entry-radius input is missing");
     entry.value = "45";
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector<HTMLInputElement>("#entryRadiusM")?.value).toBe("45");
     for (const id of ["advanced-settings", "faction-controls", "location-trial"]) {
       const disclosure = app.root.querySelector<HTMLDetailsElement>(`#${id}`);
@@ -1947,15 +1944,14 @@ it("keeps open disclosures and draft settings across authority updates", () => {
       if (disclosure) disclosure.open = false;
     }
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector<HTMLDetailsElement>("#advanced-settings")?.open).toBe(false);
     expect(app.root.querySelector<HTMLDetailsElement>("#location-trial")?.open).toBe(false);
   } finally { app.cleanup(); }
 });
 
 it.each(["0", "1.0001"])("opens invalid advanced settings for conversion time %s", seconds => {
-  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true,
-    parameters: null, approved: false, deviceLimitations: "" };
+  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true, parameters: null };
   const app = browserApp(snapshot);
   try {
     const form = app.root.querySelector<HTMLFormElement>(".configuration");
@@ -1975,15 +1971,15 @@ it("opens an invited measurement trial without hiding the player's consent actio
   const app = browserApp(snapshot);
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5, snapshot,
-      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 }, startChecking: false });
+      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 } });
     expect(app.root.querySelector<HTMLDetailsElement>("#location-trial")?.open).toBe(true);
     expect(app.root.querySelector('[data-action="trial-ready"]')?.closest("details")?.open).toBe(true);
     expect(app.frames.some(f => JSON.parse(f).type === "position")).toBe(false);
   } finally { app.cleanup(); }
 });
 
-it.each(["test", "normal"] as const)("shows saved %s range settings without legacy approval gates", mode => {
-  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"], mode), "p1", 0), canHost: true, approved: false };
+it("shows saved range settings without approval gates", () => {
+  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true };
   const root = document.createElement("section");
   const configure = vi.fn();
   renderMatch(root, snapshot, { ...actions, configure });
@@ -1993,9 +1989,8 @@ it.each(["test", "normal"] as const)("shows saved %s range settings without lega
   expect(root.querySelector('[data-action="approve"]')).toBeNull();
 });
 
-it("uses game defaults for legacy unconfigured snapshots without blocking start", () => {
-  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"], "normal"), "p1", 0), canHost: true,
-    parameters: null, approved: false, deviceLimitations: "" };
+it("uses game defaults for unconfigured snapshots without blocking start", () => {
+  const snapshot = { ...snapshotFor(lobbyFixture(["rock", "paper"]), "p1", 0), canHost: true, parameters: null };
   const app = browserApp(snapshot);
   try {
     expect(app.root.querySelector<HTMLInputElement>("#entryRadiusM")?.value).toBe("30");
@@ -2061,7 +2056,7 @@ it("requests permission before confirming a trial while the other player is stil
   const app = browserApp(snapshot);
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5, snapshot,
-      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 }, startChecking: false });
+      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 } });
     app.root.querySelector<HTMLButtonElement>('[data-action="trial-ready"]')?.click();
     expect(browser.request).toHaveBeenCalledTimes(1);
     expect(app.frames.some(f => JSON.parse(f).type === "trial_ready")).toBe(false);
@@ -2080,7 +2075,7 @@ it("does not offer trial permission to a player outside the selected pair", () =
   const app = browserApp(snapshot);
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5, snapshot,
-      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 }, startChecking: false });
+      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 } });
     expect(app.root.querySelector('[data-action="trial-ready"]')).toBeNull();
     expect(browser.request).not.toHaveBeenCalled();
     expect(app.root.querySelector('[data-action="round-consent"]')).not.toBeNull();
@@ -2097,7 +2092,7 @@ it.each(["leave", "end", "dispose"])("ignores a late permission result after %s"
     if (action === "leave") app.root.querySelector<HTMLButtonElement>('[data-action="leave"]')?.click();
     else if (action === "dispose") app.cleanup();
     else app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: { ...snapshot, phase: "ended" }, trial: null, startChecking: false });
+      snapshot: { ...snapshot, phase: "ended" }, trial: null });
     browser.fix();
     expect(browser.watch).toHaveBeenCalledTimes(1);
     expect(app.frames.some(f => JSON.parse(f).type === "position")).toBe(false);
@@ -2111,11 +2106,11 @@ it("does not confirm an ended trial from an outstanding permission request", () 
   const app = browserApp(snapshot);
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5, snapshot,
-      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 }, startChecking: false });
+      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 } });
     app.root.querySelector<HTMLButtonElement>('[data-action="trial-ready"]')?.click();
     expect(browser.request).toHaveBeenCalledTimes(1);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     browser.grant();
     expect(app.frames.some(f => JSON.parse(f).type === "trial_ready")).toBe(false);
     expect(app.root.querySelector<HTMLButtonElement>('[data-action="round-consent"]')?.disabled).toBe(false);
@@ -2254,7 +2249,7 @@ it("keeps ordinary sharing independent of trial consent, timeout, and stopping",
     app.root.querySelector<HTMLButtonElement>('[data-action="round-consent"]')?.click();
     browser.fix();
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5, snapshot,
-      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 }, startChecking: false });
+      trial: { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 } });
     app.root.querySelector<HTMLButtonElement>('[data-action="trial-ready"]')?.click();
     vi.advanceTimersByTime(5000);
     browser.fix(Date.now());
@@ -2293,13 +2288,13 @@ it("collapses the lobby invite when play starts but retains a player's later cho
   try {
     expect(app.root.querySelector<HTMLDetailsElement>("#room-invite")?.open).toBe(true);
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: { ...lobby, phase: "running" }, trial: null, startChecking: false });
+      snapshot: { ...lobby, phase: "running" }, trial: null });
     const invite = app.root.querySelector<HTMLDetailsElement>("#room-invite");
     expect(invite?.open).toBe(false);
     if (!invite) throw new Error("Invite disclosure missing");
     invite.open = true;
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot: { ...lobby, phase: "running" }, trial: null, startChecking: false });
+      snapshot: { ...lobby, phase: "running" }, trial: null });
     expect(app.root.querySelector<HTMLDetailsElement>("#room-invite")?.open).toBe(true);
   } finally { app.cleanup(); }
 });
@@ -2323,7 +2318,7 @@ it("restores game-control focus across an authority update", () => {
   try {
     app.root.querySelector<HTMLElement>('[data-action="start"]')?.focus();
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(document.activeElement).toBe(app.root.querySelector('[data-action="start"]'));
   } finally { app.cleanup(); }
 });
@@ -2345,7 +2340,7 @@ it("keeps the shell, trial drafts and focused controls connected during authorit
     const blurred = vi.fn(); input.addEventListener("blur", blurred);
     observer.observe(app.root, { childList: true, subtree: true });
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     selectors.forEach((selector, index) => expect(app.root.querySelector(selector)).toBe(nodes[index]));
     const removed = observer.takeRecords().flatMap(record => [...record.removedNodes]);
     expect(removed.some(node => nodes.some(stable => stable && (node === stable || node.contains(stable))))).toBe(false);
@@ -2365,10 +2360,10 @@ it("keeps the selected trial player when another player leaves", () => {
     pair.value = "p4"; pair.dispatchEvent(new Event("change", { bubbles: true })); flushSync();
     const roster = snapshot.roster.filter(player => player.id !== "p2");
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot: { ...snapshot, roster }, trial: null, startChecking: false });
+      snapshot: { ...snapshot, roster }, trial: null });
     expect(pair.value).toBe("p4");
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot: { ...snapshot, roster: roster.filter(player => player.id !== "p4") }, trial: null, startChecking: false });
+      snapshot: { ...snapshot, roster: roster.filter(player => player.id !== "p4") }, trial: null });
     expect(pair.value).toBe("p3");
   } finally { app.cleanup(); }
 });
@@ -2378,7 +2373,7 @@ it("defaults the second trial player when a second player joins", () => {
   const app = browserApp({ ...snapshot, roster: snapshot.roster.slice(0, 1) });
   try {
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial: null, startChecking: false });
+      snapshot, trial: null });
     expect(app.root.querySelector<HTMLSelectElement>("#pair-0")?.value).toBe("p1");
     expect(app.root.querySelector<HTMLSelectElement>("#pair-1")?.value).toBe("p2");
   } finally { app.cleanup(); }
@@ -2464,11 +2459,11 @@ it("keeps trial-only collection running during a connected diagnostic clock erro
   try {
     const trial: TrialStatus = { playerIds: ["p1", "p2"], readyIds: [], collecting: false, referenceM: 4 };
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 5,
-      snapshot, trial, startChecking: false });
+      snapshot, trial });
     app.root.querySelector<HTMLButtonElement>('[data-action="trial-ready"]')?.click();
     browser.grant();
     app.socket.receive({ version: 1, type: "snapshot", streamId: "app-stream", streamSeq: 6,
-      snapshot, trial: { ...trial, readyIds: ["p1", "p2"], collecting: true }, startChecking: false });
+      snapshot, trial: { ...trial, readyIds: ["p1", "p2"], collecting: true } });
     app.socket.receive({ version: 1, type: "clock_ready", streamId: "app-stream", streamSeq: 7,
       clock: { offsetMs: 0, uncertaintyMs: 5, measuredAtMs: Date.now() } });
     browser.fix();

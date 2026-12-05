@@ -57,7 +57,7 @@
     if (!(event.currentTarget instanceof HTMLFormElement)) return;
     const values = new FormData(event.currentTarget);
     const parsed = configureSchema.safeParse({
-      type: "configure", mode: "test", approved: false, deviceLimitations: "",
+      type: "configure",
       parameters: { ...Object.fromEntries(fields.map(([name, , unit]) => {
         const value = Number(values.get(name)) * unit;
         return [name, name.endsWith("Ms") ? Math.round(value) : value];
