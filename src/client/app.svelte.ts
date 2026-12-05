@@ -351,11 +351,12 @@ export function mountApp(root: HTMLElement): () => void {
     }));
   }
   async function request(path: string, body: object): Promise<SavedSession> {
+    // A network failure or a body that is not JSON (a proxy error or portal page) gets the fallback text.
     const response = await fetch(path, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
-    const raw: unknown = await response.json();
-    if (!response.ok) {
+    }).catch(() => null);
+    const raw: unknown = response ? await response.json().catch(() => undefined) : undefined;
+    if (!response?.ok || raw === undefined) {
       const failure = typeof raw === "object" && raw !== null && "error" in raw && typeof raw.error === "string" ? raw.error : "Match request failed. Try again.";
       throw new Error(failure);
     }

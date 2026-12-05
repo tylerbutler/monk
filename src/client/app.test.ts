@@ -2172,6 +2172,22 @@ it.each(["create", "join"])("sends the display name when players %s", async acti
   } finally { cleanup(); root.remove(); vi.unstubAllGlobals(); }
 });
 
+it.each([
+  ["an HTML error page", () => new Response("<!DOCTYPE html><title>502</title>", { status: 502 })],
+  ["an empty error body", () => new Response(null, { status: 503 })],
+  ["an HTML page with status 200", () => new Response("<!DOCTYPE html><title>Sign in</title>", { status: 200 })],
+  ["a network failure", () => { throw new TypeError("Failed to fetch"); }],
+] as const)("shows the request fallback for %s", async (_, respond) => {
+  sessionStorage.clear();
+  vi.stubGlobal("fetch", async () => respond());
+  const root = document.createElement("main"); document.body.append(root);
+  const cleanup = mountApp(root);
+  try {
+    root.querySelector<HTMLButtonElement>('[data-action="create"]')?.click();
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Match request failed. Try again."));
+  } finally { cleanup(); root.remove(); vi.unstubAllGlobals(); }
+});
+
 it.each(["running", "paused"] as const)("keeps invitations available in a %s room", phase => {
   const app = browserApp({ ...snapshotFor(runningFixture(["rock", "paper"]), "p1", 0), phase });
   try {
