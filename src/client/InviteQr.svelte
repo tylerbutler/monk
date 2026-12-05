@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { QrCode } from "@marianmeres/svelte-qrcode";
+  import { toQrPath } from "@marianmeres/svelte-qrcode";
   import { icons } from "./icons";
 
   let { url, roomCode }: { url: string; roomCode: string } = $props();
-  let imageRoot = $state<HTMLDivElement>();
+  const qr = $derived(toQrPath(url, "quartile", 4));
   let imageFile = $state<File | null>(null);
   let downloadUrl = $state("");
   let status = $state("Preparing QR image...");
@@ -15,23 +15,16 @@
 
   onMount(() => {
     let cancelled = false;
-    const image = new Image();
     async function prepare() {
       try {
-        const svg = imageRoot?.querySelector("svg")?.cloneNode(true);
-        if (!(svg instanceof SVGSVGElement)) throw new Error("The invitation QR is missing");
-        svg.setAttribute("width", "1024"); svg.setAttribute("height", "1024");
-        await new Promise<void>((resolve, reject) => {
-          image.onload = () => resolve();
-          image.onerror = () => reject(new Error("The QR image could not load"));
-          image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
-        });
-        if (cancelled) return;
+        // Draw the QR outline directly: the content security policy does not allow data: images.
         const canvas = document.createElement("canvas");
         canvas.width = 1024; canvas.height = 1024;
         const context = canvas.getContext("2d");
         if (!context) throw new Error("Canvas is unavailable");
-        context.drawImage(image, 0, 0, 1024, 1024);
+        context.fillStyle = "#ffffff"; context.fillRect(0, 0, 1024, 1024);
+        context.scale(1024 / qr.size, 1024 / qr.size);
+        context.fillStyle = "#171719"; context.fill(new Path2D(qr.path));
         const blob = await new Promise<Blob>((resolve, reject) => {
           canvas.toBlob(value => value ? resolve(value) : reject(new Error("PNG encoding failed")), "image/png");
         });
@@ -49,7 +42,6 @@
     void prepare();
     return () => {
       cancelled = true;
-      image.onload = null; image.onerror = null;
       if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     };
   });
@@ -71,10 +63,10 @@
 </script>
 
 <figure class="invite-qr">
-  <div class="invite-qr-image" bind:this={imageRoot} role="img" aria-label="QR code to join Monk room {roomCode}">
-    <div aria-hidden="true">
-      <QrCode content={url} ecl="quartile" border={4} color="#171719" bgColor="#ffffff" />
-    </div>
+  <div class="invite-qr-image" role="img" aria-label="QR code to join Monk room {roomCode}">
+    <svg aria-hidden="true" viewBox="0 0 {qr.size} {qr.size}">
+      <rect width="100%" height="100%" fill="#ffffff" /><path d={qr.path} fill="#171719" />
+    </svg>
   </div>
   <figcaption>Scan to join room {roomCode}.</figcaption>
 </figure>

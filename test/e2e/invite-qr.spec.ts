@@ -13,7 +13,9 @@ async function createInvite(page: Page) {
 }
 
 async function decode(page: Page, source: string) {
-  const pixels = await page.evaluate(async source => {
+  // The app's content security policy blocks data: images, so decode on a blank page.
+  const blank = await page.context().newPage();
+  const pixels = await blank.evaluate(async source => {
     const image = new Image();
     image.src = source;
     await image.decode();
@@ -24,7 +26,7 @@ async function decode(page: Page, source: string) {
     context.drawImage(image, 0, 0);
     return { width: canvas.width, height: canvas.height,
       data: Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data) };
-  }, source);
+  }, source).finally(() => blank.close());
   const result = jsQR(new Uint8ClampedArray(pixels.data), pixels.width, pixels.height);
   expect(result, "The QR image must be readable").not.toBeNull();
   return { url: result?.data, width: pixels.width, height: pixels.height };

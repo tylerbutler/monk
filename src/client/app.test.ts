@@ -14,6 +14,9 @@ const actions: MatchActions = {
   pause: vi.fn(), beginResume: vi.fn(), cancelResume: vi.fn(), end: vi.fn(),
   configure: vi.fn(), setFaction: vi.fn(), leave: vi.fn(),
 };
+// jsdom has no canvas. As in a slow browser, the invitation QR image stays in preparation.
+Object.assign(HTMLCanvasElement.prototype, { getContext: () => ({ fillRect() {}, scale() {}, fill() {} }), toBlob() {} });
+Object.assign(globalThis, { Path2D: class {} });
 const mountedViews = new Set<HTMLElement>();
 function renderMatch(...args: Parameters<typeof updateMatch>) {
   mountedViews.add(args[0]); updateMatch(...args);

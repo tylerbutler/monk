@@ -81,6 +81,8 @@ export default {
       },
     }).transform(response);
     preview.headers.set("cache-control", "no-store");
+    preview.headers.set("content-security-policy",
+      "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'");
     preview.headers.delete("etag");
     preview.headers.delete("last-modified");
     return preview;

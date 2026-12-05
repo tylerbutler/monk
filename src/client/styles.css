@@ -112,6 +112,7 @@ button:not(.secondary) .ui-icon, button[aria-pressed="true"] .ui-icon { filter: 
 .invite-help { font-size: .85rem; }
 .invite-qr { margin: 1rem 0 0; }
 .invite-qr-image { width: min(15rem, 100%); }
+.invite-qr-image svg { display: block; width: 100%; }
 .invite-qr figcaption { margin-top: .5rem; }
 .qr-download { display: inline-flex; align-items: center; text-decoration: none; }
 .room-shell { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; gap: 0 2.5rem; }

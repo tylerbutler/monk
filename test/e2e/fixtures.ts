@@ -1,6 +1,7 @@
 import { test as base, expect } from "@playwright/test";
 import type { Page, WebSocket, WebSocketRoute } from "@playwright/test";
 import { parseServerMessage } from "../../src/shared/protocol";
+import { cspViolations, recordCspViolations } from "./csp";
 import { installGeolocation } from "./geolocation";
 
 export type Duel = {
@@ -31,6 +32,7 @@ export const test = base.extend<{
       try {
         await installGeolocation(hostContext, geolocation(0));
         await installGeolocation(guestContext, geolocation(60));
+        await Promise.all([recordCspViolations(hostContext), recordCspViolations(guestContext)]);
         const host = await hostContext.newPage();
         const guest = await guestContext.newPage();
         if (hostSocketRoute) await host.routeWebSocket("**/socket/websocket?**", hostSocketRoute);
@@ -99,6 +101,8 @@ export const test = base.extend<{
           for (const page of [host, guest]) await page.locator("#radar-details-toggle").click();
           await expect(host.locator(".radar-players")).toContainText("about 60 m E");
           await expect(guest.locator(".radar-players")).toContainText("about 60 m W");
+          // Check before the test body: Playwright screenshots add a caret <style> that the policy blocks.
+          for (const page of [host, guest]) expect(await cspViolations(page)).toEqual([]);
           await use({
             host, guest,
             moveGuest: (eastM, accuracyM = 1) => guest.evaluate(

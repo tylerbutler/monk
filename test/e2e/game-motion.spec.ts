@@ -4,16 +4,12 @@ import type { Locator } from "@playwright/test";
 async function sampleAnimation(element: Locator, milliseconds: number | readonly number[]) {
   return element.evaluate((node, time) => {
     if (!node.getAnimations().length) throw new Error("Expected a game animation");
-    node.setAttribute("data-motion-sample", "");
-    let style = document.querySelector<HTMLStyleElement>("#motion-sample");
-    if (!style) {
-      style = document.createElement("style");
-      style.id = "motion-sample";
-      document.head.append(style);
-    }
+    if (!(node instanceof SVGElement || node instanceof HTMLElement)) throw new Error("Expected a styled element");
     const times = typeof time === "number" ? [time] : time;
+    // Seek through the CSSOM: the app's content security policy blocks an injected <style> element.
+    // The sample runs synchronously, so the app cannot replace the age before it is measured.
     return times.map(age => {
-      style.textContent = `[data-motion-sample] { --motion-age: ${age}ms !important; }`;
+      node.style.setProperty("--motion-age", `${age}ms`);
       return {
         width: node.getBoundingClientRect().width,
         opacity: Number(getComputedStyle(node).opacity),

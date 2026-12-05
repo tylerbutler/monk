@@ -28,6 +28,8 @@ export default defineConfig({
   ],
   build: {
     target: "es2022",
+    // Emit every asset as a file: the content security policy does not allow data: URLs.
+    assetsInlineLimit: 0,
     rolldownOptions: {
       input: { app: "index.html", motion: "brand/motion.html", conversionMotion: "brand/conversion-motion.html",
         awardMotion: "brand/award-motion.html" },

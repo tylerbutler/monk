@@ -25,6 +25,16 @@ it("delivers the install manifest and exact-size PNG icons through the Worker", 
     expect(bytes.getUint32(20)).toBe(size);
   }
 });
+it("serves the app page with a strict content security policy and no inline assets", async () => {
+  const response = await SELF.fetch("https://monk.test/?room=ABCDEFGH");
+  expect(response.headers.get("content-security-policy")).toBe(
+    "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'; frame-ancestors 'none'");
+  const scripts = [...(await response.text()).matchAll(/<script[^>]* src="([^"]+)"/g)].map(match => match[1]);
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const script of scripts) {
+    expect(await (await SELF.fetch(`https://monk.test${script}`)).text()).not.toMatch(/data:[a-z]+\//);
+  }
+});
 it("serves the Monk game page identity", async () => {
   const response = await SELF.fetch("https://monk.test/");
   expect(response.status).toBe(200);

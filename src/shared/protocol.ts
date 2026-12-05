@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+// The app's content security policy blocks eval. Skip zod's eval test: browsers report it as a violation.
+z.config({ jitless: true });
+
 export const factionSchema = z.enum(["rock", "paper", "scissors"]);
 export type Faction = z.infer<typeof factionSchema>;
 
