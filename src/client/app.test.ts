@@ -1566,6 +1566,33 @@ it("shares location while paused and stops sharing without leaving", () => {
   } finally { app.cleanup(); }
 });
 
+it("keeps sharing consent without an error when stopping collection releases a held wake lock", async () => {
+  class Lock extends EventTarget {
+    released = false;
+    async release() { this.released = true; this.dispatchEvent(new Event("release")); }
+  }
+  const locks: Lock[] = [];
+  Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => {
+    const lock = new Lock(); locks.push(lock); return lock;
+  } } });
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: {
+    watchPosition: () => 42, clearWatch: vi.fn(), getCurrentPosition: vi.fn(),
+  } });
+  const paused = command(runningFixture(["rock", "paper"]), 500, { type: "pause" }).state;
+  const app = browserApp(snapshotFor(paused, "p1", 1000));
+  try {
+    app.root.querySelector<HTMLButtonElement>('[data-action="round-consent"]')?.click();
+    await Promise.resolve(); await Promise.resolve();
+    expect(locks).toHaveLength(1);
+    app.socket.dispatchEvent(new Event("error"));
+    await Promise.resolve();
+    flushSync();
+    expect(locks[0].released).toBe(true);
+    expect(app.root.textContent).not.toContain("Screen wake lock released");
+    expect(app.root.querySelector('[data-action="stop-sharing"]')).not.toBeNull();
+  } finally { app.cleanup(); }
+});
+
 it("stops active location collection before leave is confirmed and ignores late fixes", () => {
   let fix: PositionCallback = () => {};
   const clearWatch = vi.fn();

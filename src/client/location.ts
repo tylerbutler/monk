@@ -30,12 +30,15 @@ export function startLocation(onFix: (fix: PositionReport) => void, onStatus: (s
     wakeLock: navigator.wakeLock ? "pending" : "unsupported", reason: null,
   };
   function publish(reason: string | null = null) { status.reason = reason; onStatus({ ...status }); }
+  // After stop, late callbacks (such as the wake lock "release" event) must not report: the controller reads a
+  // stopped status with a reason as a collection failure and withdraws consent.
+  function report(reason: string | null = null) { if (active) publish(reason); }
   function stop(reason: string | null = null) {
     if (!active) return;
     active = false; status.collecting = false;
     if (watcher !== null) navigator.geolocation.clearWatch(watcher);
     document.removeEventListener("visibilitychange", visibility);
-    if (lock && !lock.released) void lock.release().catch(() => publish("Screen wake lock could not be released."));
+    if (lock && !lock.released) { status.wakeLock = "released"; void lock.release().catch(() => undefined); }
     publish(reason);
   }
   function receive(position: GeolocationPosition) {
@@ -78,8 +81,8 @@ export function startLocation(onFix: (fix: PositionReport) => void, onStatus: (s
     void navigator.wakeLock.request("screen").then(async acquired => {
       if (!active) { await acquired.release(); return; }
       lock = acquired; status.wakeLock = "held"; publish();
-      acquired.addEventListener("release", () => { status.wakeLock = "released"; publish("Screen wake lock released. Keep the screen on."); });
-    }).catch(() => { status.wakeLock = "released"; publish("Screen wake lock is unavailable. Keep the screen on."); });
+      acquired.addEventListener("release", () => { status.wakeLock = "released"; report("Screen wake lock released. Keep the screen on."); });
+    }).catch(() => { status.wakeLock = "released"; report("Screen wake lock is unavailable. Keep the screen on."); });
   }
   publish();
   return () => stop();

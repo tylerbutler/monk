@@ -157,6 +157,31 @@ it("reports a released wake lock and releases a late-acquired lock after stop", 
   await Promise.resolve(); await Promise.resolve();
   expect(late.released).toBe(true);
 });
+it("reports only the final status after stop, even when the wake lock releases later", async () => {
+  class Lock extends EventTarget {
+    released = false;
+    async release() { await null; this.released = true; this.dispatchEvent(new Event("release")); }
+  }
+  const lock = new Lock();
+  Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: async () => lock } });
+  const states: LocationStatus[] = [];
+  const stop = startLocation(() => {}, s => states.push(s));
+  await Promise.resolve(); await Promise.resolve();
+  const before = states.length;
+  stop();
+  await Promise.resolve(); await Promise.resolve();
+  expect(lock.released).toBe(true);
+  expect(states.slice(before)).toEqual([expect.objectContaining({ collecting: false, wakeLock: "released", reason: null })]);
+});
+it("ignores a wake lock request that fails after stop", async () => {
+  Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: () => Promise.reject(new Error("denied")) } });
+  const states: LocationStatus[] = [];
+  const stop = startLocation(() => {}, s => states.push(s));
+  stop();
+  const before = states.length;
+  await Promise.resolve(); await Promise.resolve();
+  expect(states).toHaveLength(before);
+});
 it("normalizes fractional browser milliseconds without rejecting available coordinates", () => {
   const fixes: PositionReport[] = [];
   const stop = startLocation(f => fixes.push(f), () => {});
